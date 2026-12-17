@@ -11,7 +11,7 @@ ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi mod
 5. With the modem in command mode and set to the selected speed, 8 data bits, no parity, and 1 stop bit, type `AT` and press **ENTER**. The modem should reply `OK`. The program uses TX, RX and ground without hardware flow control. Match the baud and flow control settings on your modified ZiModem firmware. On breakout variants with a TTL-only connector, use an RS-232 level adapter.
 6. For a Telnet BBS, replace the name and port in `ATDT"bbs.example.org:23"` and press **ENTER**. Use **SHIFT+P** for the quotes and **SHIFT+Z** for the colon. To get back to ZiModem command mode during a stream, pause, type `+++`, then pause again. Use **SHIFT+K** for the plus sign.
 
-After the initial baud selection, `WAIT WIFI / ENTER` appears in the top bar. ZX81TERM displays modem messages while giving Wi-Fi up to six seconds to associate before accepting typing. The wait ends early when the modem reports `CONNECTED TO`. If the modem is already online, press **Enter** to skip the wait. The modem firmware controls its own Wi-Fi retries and startup messages.
+After the initial baud selection, `WAITING FOR WIFI` appears in the top bar. ZX81TERM displays modem messages and blocks keystrokes to the modem for up to six seconds. The wait ends early when the modem reports `CONNECTED TO`. The modem firmware controls its own Wi-Fi retries and startup messages.
 
 The block cursor shows where text will appear in every width. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs.
 
@@ -23,7 +23,7 @@ Hold **Shift+Enter** for about half a second to reopen the baud menu. The termin
 
 Choose **ANSI** on a BBS that offers it. ZX81TERM handles cursor movement, positioning, saving, restoring, and reporting. It supports character, line, and screen erases, cursor visibility, automatic wrap control, and application cursor keys. The BBS can draw in the 24 text rows in any column mode. For screens laid out for 80 columns, tap **Shift+Enter** to select 80 columns before dialing.
 
-The monochrome display supports reverse video and maps basic and bright background colors to light or dark. DEC line drawing and CP437 boxes, shades, and blocks use the ZX81 ROM's own quadrant and checkerboard graphics, scaled to each column width. Single and double borders use the same half-cell strokes. Foreground colors, scrolling regions, and alternate screens are ignored.
+The monochrome display supports reverse video and maps basic and bright background colors to light or dark. DEC line drawing and CP437 boxes, shades, and blocks use bitmap glyphs sized for each column mode. Single and double borders use the same one-pixel strokes. Foreground colors, scrolling regions, and alternate screens are ignored.
 
 Hold **Shift+5**, **Shift+6**, **Shift+7**, or **Shift+8** to send Left, Down, Up, or Right. Tap these keys to type their usual punctuation.
 

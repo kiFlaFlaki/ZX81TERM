@@ -119,7 +119,6 @@ frame_rate_ready:
         ld (key_frame),a
         ld a,40
         ld (width),a
-        call prepare_zx81_graphics
         call ansi_init
         call normal_video
         call clear_screen
@@ -197,12 +196,8 @@ send_key:
         ld b,a
         ld a,(modem_wait)
         or a
+        jp nz,main_loop
         ld a,b
-        jr z,send_key_now
-        cp 13                   ; Enter skips the wait without sending CR
-        call z,end_modem_wait
-        jp main_loop
-send_key_now:
         push af
         call serial_send
         jr c,send_failed
@@ -263,7 +258,6 @@ set_width:
         ld (width),a
         call flow_pause
         jp c,active_failed
-        call prepare_zx81_graphics
         call draw_status_bars
         jr clear_terminal_text
 clear_key:
@@ -2139,7 +2133,7 @@ result_ready:   db "READY.",0
 status_title:   db "ZX81TERM v1.0",0
 status_no_notice: db "                 ",0
 status_rx_lost: db "   RX LOST       ",0
-status_modem_wait: db "WAIT WIFI / ENTER",0
+status_modem_wait: db "WAITING FOR WIFI ",0
 status_bauds:   db "1200 BAUD",0
                 db "2400 BAUD",0
                 db "4800 BAUD",0
