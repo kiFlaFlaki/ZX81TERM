@@ -15,11 +15,13 @@ The block cursor shows where text will appear in every width. Local echo starts 
 
 ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It reads a batch of serial bytes before drawing them. At 9600 baud it uses smaller batches so it can check the receive queue more often.
 
-Hold **Shift+Enter** for about half a second to reopen the baud menu. The terminal restores the displayed text when you leave the menu. Open the menu while the modem is idle, since ZX81TERM pauses serial reads while you choose.
+Hold **Shift+Enter** for about half a second to reopen the baud menu. The terminal restores the displayed text when you leave the menu. Change speeds with the modem in command mode and no transfer in progress.
 
 ## Running above 1200 baud
 
 At 2400, 4800 and 9600 baud, ZX81TERM sends XOFF as the ZXpand receive queue fills and XON once it drains. This lets the modem send at the selected baud while the ZX81 draws at its own pace. The modem must honor software flow control in both command mode and the selected BBS connection.
+
+At those rates, ZX81TERM drains the ZXpand into a 1 KiB software queue, including during redraws and while the help or baud menu is open. If the modem ignores XOFF and the queue fills, ZX81TERM discards excess bytes and shows `RX LOST` in the top bar. The notice stays visible until you restart or change baud. This keeps excess bytes from piling up in the ZXpand hardware buffer when the software can still read it.
 
 1. While the terminal and modem are talking at the current speed, enter `ATF1` to enable XON/XOFF in ZiModem command mode.
 2. Enter `ATB9600` for 9600 baud, or substitute 2400 or 4800. The modem switches immediately.
@@ -32,7 +34,7 @@ At the higher rates, ZX81TERM checks the controller's ID if several receive batc
 
 ## Status lines and help
 
-The inverse top line shows the ZX81TERM version at the left and the selected baud rate at the far right. The inverse bottom line shows the column mode, connection state and elapsed time, and `S9-HELP` at the right. Hold **Shift+9** to open the shortcut guide and press **Enter** to return to the same screen. A quick tap of **Shift+9** clears the terminal text. Serial reads pause while help is open.
+The inverse top line shows the ZX81TERM version at the left and the selected baud rate at the far right. The inverse bottom line shows the column mode, connection state and elapsed time, and `S9-HELP` at the right. Hold **Shift+9** to open the shortcut guide and press **Enter** to return to the same screen. A quick tap of **Shift+9** clears the terminal text.
 
 Connection state tracks the modem's verbose `CONNECT`, `NO CARRIER`, and `READY.` responses. It reports the dial-up session, independently of the modem's Wi-Fi association. The timer starts at `CONNECT` and holds the last elapsed time when the session ends. ZX81TERM recognizes `NO CARRIER` even if it follows remote text on the same line. If your modem uses numeric responses, send `ATV1` in command mode to enable the words ZX81TERM recognizes.
 
@@ -84,10 +86,11 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included paced modem bursts with XON/XOFF at 2400, 4800 and 9600 baud, stale serial responses and legitimate repeated characters, all three bitmap modes, 24-row scrolling, status bars, PAL/NTSC border counts, the connection timer, help and baud overlays, editing, and sound. High-speed serial stability and the revised raster have yet to be verified on physical hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included paced modem bursts at all four speeds, 9600-baud input that continued after XOFF during streaming and help, stale serial responses and legitimate repeated characters, all three bitmap modes, 24-row scrolling, status bars, PAL/NTSC border counts, the connection timer, help and baud overlays, editing, and sound. High-speed serial stability and the revised raster have yet to be verified on physical hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
+- [Independent ZXpand+ serial buffer measurements](https://github.com/matias-enroth/zedwire/blob/main/docs/zxpand-serial.md)
 - [ZiModem 3.4 command and flow control reference](https://github.com/bozimmerman/Zimodem/blob/f3570442f79d0d7ee1edb8f3c11ea9657579a7da/README)
 - [ZXpand AY register programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/sfxplay-mc/ayfxplay.asm)
 - [WRX raster timing reference by Kelly Abrantes Murta](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/zxpand-commander/tviewer.asm)

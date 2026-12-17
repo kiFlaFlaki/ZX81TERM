@@ -19,6 +19,8 @@ rx_batch    equ 16
 rx_fast_batch equ 8
 rx_pause_at equ 48
 rx_resume_at equ 8
+rx_queue_size equ 1024
+rx_queue_pause_at equ 64
 rom_fast    equ &02e7
 rom_slow    equ &0f2b
 rom_display equ &0281
@@ -64,6 +66,7 @@ membot:
         dw rem_end-entry+1
         db &ea
 entry:                          ; 16514
+        ld (session_sp),sp
         ld hl,bitmap
         ld de,bottom_bar+255
         ld b,(hl)
@@ -98,6 +101,7 @@ entry:                          ; 16514
         ld (carrier_match),a
         ld (status_dirty),a
         ld (flow_paused),a
+        ld (active_baud),a
         call reset_connection_time
         ld bc,&fffe
         in a,(c)
@@ -130,8 +134,10 @@ apply_baud:
         ld (response_len),a
         call mark_disconnected
         ld a,(baud_factor)
+        ld (active_baud),a
         call serial_init
         jp c,active_failed
+        call reset_receive_queue
         call flow_resume
         jp c,active_failed
         call capture_serial_id
@@ -139,25 +145,13 @@ apply_baud:
         call refresh_baud_status
 main_loop:
         call sound_tick
+        ld a,(active_baud)
+        cp 2
+        jp nc,fast_receive_cycle
         call serial_count
         jp c,active_failed
-        push af
-        call regulate_receive
-        jp c,send_failed
-        pop af
-        ld (rx_poll_count),a
         or a
-        jr z,receive_idle
-        ld b,a
-        ld a,(baud_factor)
-        cp 8
-        ld a,b
-        jr nz,standard_batch
-        cp rx_fast_batch+1
-        jr c,batch_ready
-        ld a,rx_fast_batch
-        jr batch_ready
-standard_batch:
+        jr z,poll_keyboard
         cp rx_batch+1
         jr c,batch_ready
         ld a,rx_batch
@@ -173,8 +167,6 @@ read_batch:
         ld hl,rx_remaining
         dec (hl)
         jr nz,read_batch
-        call check_receive_progress
-        jp c,serial_stalled
         call toggle_cursor
         ld hl,rx_data
 receive_batch:
@@ -187,9 +179,6 @@ receive_batch:
         pop hl
         jr nz,receive_batch
         call toggle_cursor
-        jr poll_keyboard
-receive_idle:
-        ld (rx_streak),a
 poll_keyboard:
         call update_status
         call keyboard
@@ -355,7 +344,7 @@ text_overlay:
         ld de,mirror+1
         ld bc,screen_size-1
         ld (hl),0
-        ldir
+        call copy_with_receive
         ld hl,mirror
         ld (raster_base+1),hl
         ld (row_bitmap),hl
@@ -369,6 +358,7 @@ text_overlay:
 select_baud:
         call sound_tick
         call connection_clock
+        call service_display_receive
         call keyboard
         cp &84
         jr z,cancel_baud
@@ -405,24 +395,27 @@ overlay_enter:
 cancel_baud:
         scf
 restore_baud_screen:
-        ; LD, LDIR and POP HL preserve the cancel flag in carry.
         pop hl
         ld (column),hl
         pop hl
         ld (row_bitmap),hl
+        push af                 ; keep the cancel flag across serial service
         ld hl,bitmap
         ld de,mirror
         ld bc,screen_size
-        ldir
+        call copy_with_receive
+        pop af
         pop hl
         ld (raster_base+1),hl
         ret
 
 active_failed:
+        ld sp,(session_sp)
         call stop_display
         ld hl,serial_message
         jr native_message
 serial_stalled:
+        ld sp,(session_sp)
         call stop_display
         ld hl,stalled_message
         jr native_message
@@ -493,17 +486,8 @@ busy_loop:
         scf
         ret
 
-; Above 1200 baud ask the modem to pause before the ZXpand receive
-; buffer fills. Separate thresholds leave room for bytes in flight.
-regulate_receive:
-        cp rx_pause_at
-        jr nc,flow_pause
-        cp rx_resume_at+1
-        jr c,flow_resume
-        or a
-        ret
 flow_pause:
-        ld a,(baud_factor)
+        ld a,(active_baud)
         cp 2
         jr c,flow_idle
         ld a,(flow_paused)
@@ -588,6 +572,183 @@ verify_serial_id:
         cp (hl)
         ret z
         scf
+        ret
+
+reset_receive_queue:
+        ld hl,rx_queue
+        ld (rx_head),hl
+        ld (rx_tail),hl
+        xor a
+        ld (rx_overflow),a
+        ld a,8
+        ld (print_budget),a
+        ret
+
+queue_depth:
+        ld hl,(rx_head)
+        ld de,(rx_tail)
+        or a
+        sbc hl,de
+        ld a,h
+        and (rx_queue_size-1)/256
+        ld h,a
+        ret
+
+fast_receive_cycle:
+        call collect_fast_receive
+        call queue_depth
+        ld a,h
+        or a
+        jr nz,draw_fast_full_batch
+        ld a,l
+        cp rx_resume_at+1
+        jr nc,draw_fast_limit
+        call flow_resume
+        jp c,active_failed
+        call queue_depth
+        ld a,l
+        or a
+        jp z,poll_keyboard
+draw_fast_limit:
+        ld b,a
+select_draw_limit:
+        ld a,(active_baud)
+        cp 8
+        ld a,rx_batch
+        jr nz,draw_fast_count
+        ld a,rx_fast_batch
+draw_fast_count:
+        cp b
+        jr c,draw_fast_batch
+        ld a,b
+        jr draw_fast_batch
+draw_fast_full_batch:
+        ld b,rx_batch
+        jr select_draw_limit
+draw_fast_batch:
+        ld (rx_draw_count),a
+        call toggle_cursor
+draw_queued_char:
+        ld hl,(rx_tail)
+        ld a,(hl)
+        ld b,a
+        inc hl
+        ld a,h
+        cp (rx_queue+rx_queue_size)/256
+        jr nz,queue_tail_ready
+        ld h,rx_queue/256
+queue_tail_ready:
+        ld (rx_tail),hl
+        ld a,b
+        call receive_char
+        ld hl,rx_draw_count
+        dec (hl)
+        jr nz,draw_queued_char
+        call toggle_cursor
+        jp poll_keyboard
+
+; Drain the hardware independently of text rendering. If the modem
+; ignores XOFF and the queue fills, drain excess bytes to keep ZXpand
+; responsive and latch a visible indication that data was lost.
+collect_fast_receive:
+        call serial_count
+        jp c,active_failed
+        ld (rx_poll_count),a
+        or a
+        jp z,reset_rx_streak
+        cp rx_pause_at
+        jr nc,pause_fast_receive
+        call queue_depth
+        ld a,h
+        or a
+        jr nz,pause_fast_receive
+        ld a,l
+        cp rx_queue_pause_at
+        jr c,queue_read_first
+pause_fast_receive:
+        call flow_pause
+        jp c,active_failed
+queue_read_first:
+        ld a,(rx_poll_count)
+        ld (rx_remaining),a
+        ld de,(rx_head)
+        call serial_read
+        jp c,active_failed
+        ld (rx_data),a
+        jr queue_store
+queue_read_next:
+        call serial_read
+        jp c,active_failed
+queue_store:
+        ld (de),a
+        inc de
+        ld a,d
+        cp (rx_queue+rx_queue_size)/256
+        jr nz,check_queue_space
+        ld d,rx_queue/256
+check_queue_space:
+        ld hl,(rx_tail)
+        or a
+        sbc hl,de
+        jr z,drop_queued_byte
+        ld (rx_head),de
+        jr queue_count_byte
+drop_queued_byte:
+        ld de,(rx_head)
+        ld a,(rx_overflow)
+        or a
+        jr nz,queue_count_byte
+        inc a
+        ld (rx_overflow),a
+        ld hl,status_dirty
+        set 2,(hl)
+        xor a
+        ld (escape_state),a
+        ld (carrier_match),a
+        ld (response_len),a
+queue_count_byte:
+        ld hl,rx_remaining
+        dec (hl)
+        jr nz,queue_read_next
+        call check_receive_progress
+        jp c,serial_stalled
+        ret
+
+; Called between chunks of long display operations and in the menus.
+; Resuming the modem is the job of the normal text loop.
+service_display_receive:
+        ld a,(active_baud)
+        cp 2
+        ret c
+        push bc
+        push de
+        push hl
+        call collect_fast_receive
+        pop hl
+        pop de
+        pop bc
+        ret
+
+copy_with_receive:
+        ld a,(active_baud)
+        cp 2
+        jr c,copy_tail
+copy_video_page:
+        ld a,b
+        or a
+        jr z,copy_tail
+        dec b
+        push bc
+        ld bc,256
+        ldir
+        pop bc
+        call service_display_receive
+        jr copy_video_page
+copy_tail:
+        ld a,b
+        or c
+        ret z
+        ldir
         ret
 
 ; Two matching video-frame samples confirm a press or release.
@@ -912,7 +1073,7 @@ clear_screen:
         ld de,bitmap+1
         ld bc,2*screen_size-1
         ld (hl),0
-        ldir
+        call copy_with_receive
         ld hl,bitmap
         ld (raster_base+1),hl
         ld (row_bitmap),hl
@@ -929,6 +1090,13 @@ print_string:
         push hl
         call display_char
         pop hl
+        ld a,(print_budget)
+        dec a
+        ld (print_budget),a
+        jr nz,print_string
+        ld a,8
+        ld (print_budget),a
+        call service_display_receive
         jr print_string
 
 ; Font rows are left aligned in the byte. Compute the two byte masks
@@ -1130,6 +1298,8 @@ status_end:
         ret
 
 draw_status_bars:
+        xor a
+        ld (status_dirty),a
         call status_begin
         ld hl,top_bar
         ld (row_bitmap),hl
@@ -1138,6 +1308,7 @@ draw_status_bars:
         ld hl,status_title
         call print_string
         call draw_top_baud
+        call draw_overflow_notice
         call select_bottom_status
         ld hl,(row_bitmap)
         ld a,&ff
@@ -1160,8 +1331,6 @@ draw_status_width:
         call print_string
         call draw_connection
         call draw_elapsed
-        xor a
-        ld (status_dirty),a
         jp status_end
 
 refresh_baud_status:
@@ -1169,6 +1338,7 @@ refresh_baud_status:
         ld hl,top_bar
         ld (row_bitmap),hl
         call draw_top_baud
+        call draw_overflow_notice
         jp status_end
 draw_top_baud:
         ld a,31
@@ -1181,6 +1351,18 @@ baud_text_index:
         jp c,print_string
         add hl,de
         jr baud_text_index
+
+draw_overflow_notice:
+        ld hl,top_bar
+        ld (row_bitmap),hl
+        ld a,17
+        ld (column),a
+        ld a,(rx_overflow)
+        or a
+        ld hl,status_no_loss
+        jp z,print_string
+        ld hl,status_rx_lost
+        jp print_string
 
 select_bottom_status:
         ld hl,bottom_bar
@@ -1206,14 +1388,23 @@ update_status:
         ld a,(status_dirty)
         or a
         ret z
+        push af
+        xor a
+        ld (status_dirty),a
         call status_begin
+        pop af
+        push af
+        bit 2,a
+        call nz,draw_overflow_notice
+        pop af
+        and 3
+        jp z,status_end
+        push af
         call select_bottom_status
-        ld a,(status_dirty)
+        pop af
         bit 1,a
         call nz,draw_connection
         call draw_elapsed
-        xor a
-        ld (status_dirty),a
         jp status_end
 
 ; Match textual Hayes result lines arriving from the modem. Require
@@ -1289,8 +1480,10 @@ mark_connected:
         sub (hl)
         ld (connection_deadline),a
 connection_dirty:
-        ld a,3
-        ld (status_dirty),a
+        ld hl,status_dirty
+        ld a,(hl)
+        or 3
+        ld (hl),a
         ret
 
 match_modem_result:
@@ -1629,6 +1822,7 @@ scanline_z:
 width:          db 40
 column:         db 0
 rows_used:      db 0
+session_sp:     dw 0
 shortcut_pending: db 0
 shortcut_pressed: db 0
 baud_factor:    db 0
@@ -1646,6 +1840,11 @@ rx_remaining:   db 0
 rx_draw_count:  db 0
 rx_data:        defs rx_batch
 flow_paused:    db 0
+active_baud:    db 0
+rx_head:        dw rx_queue
+rx_tail:        dw rx_queue
+rx_overflow:    db 0
+print_budget:   db 8
 serial_id:      db 0
 rx_poll_count:  db 0
 rx_signature:   dw 0
@@ -1671,6 +1870,8 @@ result_no_carrier: db "NO CARRIER"
 carrier_length  equ $-result_no_carrier
 result_ready:   db "READY.",0
 status_title:   db "ZX81TERM v1.0",0
+status_no_loss: db "       ",0
+status_rx_lost: db "RX LOST",0
 status_bauds:   db "1200 BAUD",0
                 db "2400 BAUD",0
                 db "4800 BAUD",0
@@ -1734,6 +1935,10 @@ glyph_shifts:
         dw (shift_entry & 63)*1024 >> (shift_entry/64)
         let shift_entry=shift_entry+1
         rend
+
+        align 256
+rx_queue:
+        defs rx_queue_size
 
         read "fonts.inc"
         db &76
