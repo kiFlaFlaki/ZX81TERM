@@ -1,1 +1,75 @@
 # ZX81TERM
+
+ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens with a **40-column by 24-row** display. You can switch to **64 columns by 24 rows** at any time. Both bitmap fonts cover printable ASCII from space through `~`, with separate uppercase and lowercase glyphs.
+
+## Load and connect
+
+1. Copy `ZX81TERM.P` to the ZXpand SD card.
+2. Enable the ZXpand high memory mapping if it is currently off. On a classic ZXpand the command is `LLIST "M=H"`. The high-resolution display needs WRX-compatible RAM from `$8000` through `$AFFF`. The serial interface needs ZXpand firmware with the firmware-M serial commands used by the official serial example.
+3. On the ZX81, enter `LOAD "ZX81TERM"`. It should start automatically. If BASIC is still at its prompt after loading, enter `RUN 10`.
+4. At the speed menu, press **1** for 1200, **2** for 2400, **3** for 4800, or **4** for 9600 baud. **Enter** starts at 1200 or keeps the current speed if you reopened the menu. Match the modem’s current serial speed.
+5. With the modem in command mode and set to the selected speed, 8 data bits, no parity, and 1 stop bit, type `AT` and press **ENTER**. The modem should reply `OK`. The program uses TX, RX and ground without hardware flow control. Match the baud and flow control settings on your modified ZiModem firmware. On breakout variants with a TTL-only connector, use an RS-232 level adapter.
+6. For a Telnet BBS, replace the name and port in `ATDT"bbs.example.org:23"` and press **ENTER**. Use **SHIFT+P** for the quotes and **SHIFT+Z** for the colon. To get back to ZiModem command mode during a stream, pause, type `+++`, then pause again. Use **SHIFT+K** for the plus sign.
+
+The block cursor shows where text will appear in both widths. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs. It suppresses common ANSI CSI and OSC sequences, so choose a plain ASCII mode on BBSes that offer one.
+
+ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It drains incoming data in groups of up to 16 bytes to reduce ZXpand command and screen redraw overhead during bursts.
+
+Hold **Shift+Enter** for about half a second to reopen the baud menu. The terminal restores the displayed text when you leave the menu. Open the menu while the modem is idle, since ZX81TERM pauses serial reads while you choose.
+
+## Sound
+
+The baud menu opens with a four-note melody on the ZXpand AY sound output. An incoming ASCII BEL (byte 7) plays a short tone in either column mode. You can use the keyboard and receive serial text during playback. A bell takes priority over the intro, and leaving ZX81TERM silences its sound channel.
+
+Each keystroke sent to the modem makes a short, decaying AY tone with a Spectrum-like pitch. The decay takes about 10 ms at a 1.625 MHz AY clock. The startup melody and modem bell take priority over the click.
+
+## ZX81 keys
+
+| Key | Action |
+| --- | --- |
+| **SHIFT+ENTER**, tap | Switch between 40 and 64 columns and clear the screen |
+| **SHIFT+ENTER**, hold | Reopen the baud-rate selection menu |
+| **SHIFT+A** | Toggle keyboard input between uppercase and lowercase |
+| **SHIFT+1** | Send `!` |
+| **SHIFT+3** | Send `&` |
+| **SHIFT+E** | Toggle local echo |
+| **SHIFT+9** | Clear the screen |
+| **SHIFT+SPACE** | Return to BASIC |
+| **ENTER** | Send carriage return |
+| **SHIFT+0** | Send ASCII backspace and erase the previous displayed character on echo |
+| **SHIFT+W** | Send ASCII tab |
+| **SHIFT+Q** | Send ASCII Escape |
+
+Shifted ASCII punctuation follows the ZX81 key legends wherever the stock keyboard has a matching printable ASCII character. The remaining symbols use the spare shifted keys. The printed pound sign is outside ASCII, so **SHIFT+SPACE** remains the exit shortcut.
+
+| Keys in order | Characters in the same order |
+| --- | --- |
+| Z X C V | `:` `;` `?` `/` |
+| P O I U | `"` `)` `(` `$` |
+| L K J | `=` `+` `-` |
+| Period M N B | `,` `>` `<` `*` |
+| S D F G | `#` `[` `%` `_` |
+| R T | Closing square bracket, backslash |
+| 1 2 3 4 5 | `!` `@` `&` apostrophe, grave accent |
+| 8 7 6 | Vertical bar, `{` `}` |
+| Y H | `~` `^` |
+
+## Build
+
+Use the ABASM Z80 assembler. Run this from the directory containing `zx81term.asm` and `fonts.inc`.
+
+```sh
+python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
+```
+
+The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
+
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered keyboard bounce, a 255-byte receive burst containing valid repeated characters, the intro, BEL and muting, the four startup baud selections, reopening the menu and restoring a scrolled screen, both bitmap modes, editing and scrolling, and the serial timeout and RAM checks. AY audio, sustained reception and the intermittent repeating-character issue have yet to be checked with this build on hardware.
+
+- [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
+- [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
+- [ZXpand AY register programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/sfxplay-mc/ayfxplay.asm)
+- [WRX raster timing reference by Kelly Abrantes Murta](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/zxpand-commander/tviewer.asm)
+- [ZiModem documentation](https://github.com/bozimmerman/Zimodem)
+- [ABASM cross-assembler](https://github.com/fragarco/abasm)
+- [Font licenses](FONT-LICENSES.txt)

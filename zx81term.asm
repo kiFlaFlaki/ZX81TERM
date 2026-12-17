@@ -1,0 +1,1047 @@
+; ZX81TERM for Sinclair ZX81 and ZXpand Super Serial
+; Assemble with ABASM (see README). The output is a ZX81 .P image.
+        org &4009
+
+bitmap      equ &8000
+mirror      equ &9800
+screen_size equ 6144
+rx_batch    equ 16
+rom_fast    equ &02e7
+rom_slow    equ &0f2b
+rom_display equ &0281
+rom_frames  equ &4034           ; ROM frame counter counts down
+ay_select   equ &cf
+ay_write    equ &0f
+ay_tone_a   equ &3e             ; tone A only, both I/O ports input
+
+; ZX81 saved system variables
+        db 0
+        dw 0,display_file,display_file+1,variables,0
+        dw variables+1,image_end-1,0,image_end,image_end
+        db 0
+        dw membot
+        db 0,2
+        dw 0,&ffff
+        db &ff,55
+        dw run_line,0
+        db 0
+        dw 0,&0c8d,0,&ffff,0
+        db &bc,33,24,&40
+        defs 32
+        db &76
+membot:
+        defs 32
+
+        db 0,1                  ; 1 REM <machine code>
+        dw rem_end-entry+1
+        db &ea
+entry:                          ; 16514
+        ld hl,&8000
+        ld de,&afff
+        ld b,(hl)
+        ld a,(de)
+        ld c,a
+        ld (hl),&a5
+        ld a,&5a
+        ld (de),a
+        cp (hl)                 ; mirrored addresses would both read &5a
+        jp z,ram_failed
+        ld a,(de)
+        cp &5a
+        jp nz,ram_failed
+        ld a,(hl)
+        cp &a5
+        jp nz,ram_failed
+        ld a,c
+        ld (de),a
+        ld (hl),b
+
+        xor a
+        ld (lowercase),a
+        ld (local_echo),a
+        ld (last_key),a
+        ld (key_candidate),a
+        ld (escape_state),a
+        ld (width_pending),a
+        ld (baud_factor),a
+        ld (sound_active),a
+        ld a,(rom_frames)
+        inc a
+        ld (key_frame),a
+        ld a,40
+        ld (width),a
+        call clear_screen
+        call rom_slow
+        ld ix,raster
+        call baud_menu
+        jp c,exit_terminal
+        call show_mode
+        call toggle_cursor
+apply_baud:
+        xor a
+        ld (escape_state),a
+        ld a,(baud_factor)
+        call serial_init
+        jp c,active_failed
+main_loop:
+        call sound_tick
+        call serial_count
+        jp c,active_failed
+        or a
+        jr z,poll_keyboard
+        cp rx_batch+1
+        jr c,batch_ready
+        ld a,rx_batch
+batch_ready:
+        ld (rx_remaining),a
+        call toggle_cursor
+receive_batch:
+        call serial_read
+        jp c,active_failed
+        call receive_char
+        ld hl,rx_remaining
+        dec (hl)
+        jr nz,receive_batch
+        call toggle_cursor
+poll_keyboard:
+        call keyboard
+        or a
+        jp z,check_width_hold
+        cp &80
+        jr nc,local_key
+        push af
+        call serial_send
+        jr c,send_failed
+        call sound_key_click
+        pop af
+        ld b,a
+        ld a,(local_echo)
+        or a
+        jr z,main_loop
+        ld a,b
+        push af
+        call toggle_cursor
+        pop af
+        push af
+        call display_char
+        pop af
+        cp 13
+        call z,newline          ; local Enter shows CR+LF
+        call toggle_cursor
+        jr main_loop
+send_failed:
+        pop af
+        jp active_failed
+
+local_key:
+        cp &80
+        jr z,change_case
+        cp &81
+        jr z,start_width_hold
+        cp &82
+        jr z,change_echo
+        cp &83
+        jr z,clear_key
+exit_terminal:
+        call stop_display
+        ld bc,0
+        ret
+
+change_case:
+        ld hl,lowercase
+        jr toggle_flag
+change_echo:
+        ld hl,local_echo
+toggle_flag:
+        ld a,(hl)
+        xor 1
+        ld (hl),a
+        jp main_loop
+
+change_width:
+        ld a,(width)
+        xor 104
+        ld (width),a
+clear_key:
+        call clear_screen
+        call show_mode
+        call toggle_cursor
+        jp main_loop
+
+start_width_hold:
+        ld a,(rom_frames)
+        ld (width_pressed),a
+        ld a,1
+        ld (width_pending),a
+        jp main_loop
+
+check_width_hold:
+        ld a,(width_pending)
+        or a
+        jp z,main_loop
+        ld a,(last_key)
+        cp 31                   ; Enter's one-based matrix position
+        jr nz,end_width_hold
+        ld a,(rom_frames)
+        ld b,a
+        ld a,(width_pressed)
+        sub b
+        cp 30                   ; about half a second on either TV standard
+        jp c,main_loop
+        xor a
+        ld (width_pending),a
+        ld a,(baud_factor)
+        push af
+        call baud_menu
+        jp c,exit_baud_menu
+        pop af
+        ld hl,baud_factor
+        cp (hl)
+        jp z,main_loop
+        jp apply_baud
+exit_baud_menu:
+        pop af
+        jp exit_terminal
+end_width_hold:
+        xor a
+        ld (width_pending),a
+        jr change_width
+
+; The menu borrows the mirror bitmap. Keep the primary bitmap and its
+; cursor state intact, then rebuild the mirror before returning.
+baud_menu:
+        ld hl,(raster_base+1)
+        push hl
+        ld hl,(row_bitmap)
+        push hl
+        ld hl,(column)
+        push hl
+
+        ld hl,mirror
+        ld de,mirror+1
+        ld bc,screen_size-1
+        ld (hl),0
+        ldir
+        ld hl,mirror
+        ld (raster_base+1),hl
+        ld (row_bitmap),hl
+        ld hl,0
+        ld (column),hl
+        ld hl,speed_menu
+        call print_string
+        ld a,(baud_factor)
+        or a
+        call z,sound_intro       ; first menu only
+select_baud:
+        call sound_tick
+        call keyboard
+        cp &84
+        jr z,cancel_baud
+        cp 13
+        jr z,keep_baud
+        sub 49
+        cp 4
+        jr nc,select_baud
+        ld e,a
+        ld d,0
+        ld hl,baud_factors
+        add hl,de
+        ld a,(hl)
+set_baud_factor:
+        ld (baud_factor),a
+        or a
+        jr restore_baud_screen
+keep_baud:
+        ld a,(baud_factor)
+        or a
+        jr nz,restore_baud_screen
+        inc a                    ; initial Enter selects 1200
+        jr set_baud_factor
+cancel_baud:
+        scf
+restore_baud_screen:
+        ; LD, LDIR and POP HL preserve the cancel flag in carry.
+        pop hl
+        ld (column),hl
+        pop hl
+        ld (row_bitmap),hl
+        ld hl,bitmap
+        ld de,mirror
+        ld bc,screen_size
+        ldir
+        pop hl
+        ld (raster_base+1),hl
+        ret
+
+active_failed:
+        call stop_display
+        ld hl,serial_message
+        jr native_message
+ram_failed:
+        ld a,c
+        ld (de),a
+        ld (hl),b
+        ld hl,ram_message
+native_message:
+        ld de,display_file+1
+        ld bc,32
+        ldir
+        ld bc,0
+        ret
+
+stop_display:
+        call sound_stop
+        call rom_fast
+        ld a,&1e
+        ld i,a
+        ld ix,rom_display
+        jp rom_slow
+
+; Firmware-M serial command interface. A = baud rate / 1200.
+; Carry indicates a busy timeout.
+serial_init:
+        ld d,a
+        call serial_stage
+        ret c
+        ld a,&cb
+        jr serial_command
+serial_count:
+        ld a,&c5
+        jr serial_query
+serial_read:
+        ld a,&c7
+serial_query:
+        call serial_command
+        ret c
+        in a,(c)
+        ret
+serial_send:
+        ld d,a
+        call serial_stage
+        ret c
+        ld a,&c6
+serial_command:
+        ld bc,&e007
+        out (c),a
+        jr serial_wait
+serial_stage:
+        ld bc,&0007
+        out (c),c
+        call serial_wait
+        ret c
+        ld bc,&4007
+        out (c),d
+serial_wait:
+        ld hl,0
+busy_loop:
+        in a,(&17)
+        and &80
+        ret z
+        dec hl
+        ld a,h
+        or l
+        jr nz,busy_loop
+        scf
+        ret
+
+; Two matching video-frame samples confirm a press or release.
+; A held key produces one byte, even if a single scan misses it.
+keyboard:
+        ld a,(rom_frames)
+        ld hl,key_frame
+        cp (hl)
+        jr z,key_none
+        ld (hl),a
+        call scan_keyboard
+        ld hl,key_candidate
+        cp (hl)
+        ld (hl),a
+        jr nz,key_none
+        ld c,a
+        and &7f
+        ld hl,last_key
+        cp (hl)
+        jr z,key_none
+        ld (hl),a
+        or a
+        ret z
+        ld e,a
+        dec e
+        ld d,0
+        bit 7,c
+        ld hl,shifted_keys
+        jr nz,key_lookup
+        ld hl,normal_keys
+key_lookup:
+        add hl,de
+        ld a,(hl)
+        cp 65
+        ret c
+        cp 91
+        ret nc
+        ld b,a
+        ld a,(lowercase)
+        or a
+        ld a,b
+        ret z
+        add a,32
+        ret
+key_none:
+        xor a
+        ret
+
+; Scan positions in the same order as the translation tables.
+; Return one-based key index, plus bit 7 for shifted keys, or zero.
+scan_keyboard:
+        ld bc,&fefe
+        in a,(c)
+        and 1
+        ld (shift_up),a
+        ld e,0
+key_row:
+        in a,(c)
+        cpl
+        and &1f
+        ld h,a
+        ld a,b
+        cp &fe
+        ld a,h
+        jr nz,key_bits
+        and &1e
+key_bits:
+        ld d,5
+key_bit:
+        inc e
+        rrca
+        jr c,key_found
+        dec d
+        jr nz,key_bit
+        rlc b
+        jr c,key_row
+        xor a
+        ret
+key_found:
+        ld a,(shift_up)
+        or a
+        ld a,e
+        ret nz
+        or &80
+        ret
+
+normal_keys:
+        db 0,"ZXCV","ASDFG","QWERT","12345","09876","POIUY"
+        db 13,"LKJH"," .MNB"
+shifted_keys:
+        ; Native ZX81 ASCII legends plus terminal shortcuts and extra symbols.
+        db 0,":;?/"
+        db &80,"#[%_"
+        db 27,9,&82,"]",92
+        db "!@&",39,96
+        db 8,&83,"|{}"
+        db 34,")($~"
+        db &81,"=+-^"
+        db &84,",><*"
+
+; Discard ANSI CSI and OSC sequences. Other C0 handling is in display_char.
+receive_char:
+        ld b,a
+        ld a,(escape_state)
+        or a
+        jr z,rx_text
+        cp 1
+        jr z,rx_esc
+        cp 2
+        jr z,rx_csi
+        cp 4
+        jr z,rx_osc_end
+        ld a,b                  ; OSC ends with BEL or ESC backslash
+        cp 7
+        jr z,rx_reset
+        cp 27
+        ret nz
+        ld a,4
+        jr rx_state
+rx_osc_end:
+        ld a,b
+        cp 92
+        jr z,rx_reset
+        cp 7
+        jr z,rx_reset
+        cp 27
+        ret z
+        ld a,3
+        jr rx_state
+rx_esc:
+        ld a,b
+        cp 91
+        jr z,rx_start_csi
+        cp 93
+        jr nz,rx_reset
+        ld a,3
+        jr rx_state
+rx_start_csi:
+        ld a,2
+        jr rx_state
+rx_csi:
+        ld a,b
+        cp 27
+        jr z,rx_start_esc
+        cp 64
+        ret c
+rx_reset:
+        xor a
+rx_state:
+        ld (escape_state),a
+        ret
+rx_text:
+        ld a,b
+        cp 7
+        jp z,sound_bell
+        cp 27
+        jr nz,display_char
+rx_start_esc:
+        ld a,1
+        jr rx_state
+
+display_char:
+        cp 13
+        jr z,carriage_return
+        cp 10
+        jp z,newline
+        cp 8
+        jr z,backspace
+        cp 9
+        jr z,tab
+        cp 32
+        ret c
+        cp 127
+        ret nc
+        ld b,a
+        ld a,(width)
+        ld hl,column
+        cp (hl)
+        push bc
+        call z,wrap_line
+        pop bc
+        ld a,b
+        jp plot_char
+
+carriage_return:
+        ld hl,column
+        ld (hl),0
+        ret
+backspace:
+        ld hl,column
+        ld a,(hl)
+        or a
+        jr nz,erase_previous
+        call previous_wrapped_row
+        ret nc
+        ld hl,column
+erase_previous:
+        dec (hl)
+        ld a,32
+        call plot_char           ; erase the cell, leaving the cursor there
+        ld hl,column
+        dec (hl)
+        ret
+
+; A continuation can be edited across the right margin while its
+; preceding row is still on screen. Carry means the cursor moved.
+previous_wrapped_row:
+        ld hl,(row_bitmap)
+        ld a,(raster_base+2)
+        cp h
+        ret z
+        call row_wrap_flag
+        rrca
+        ret nc
+        ld hl,(row_bitmap)
+        dec h
+        bit 7,h
+        jr nz,previous_row_ready
+        ld h,&97
+previous_row_ready:
+        ld (row_bitmap),hl
+        ld hl,rows_used
+        dec (hl)
+        ld a,(width)
+        ld (column),a
+        scf
+        ret
+tab:
+        ld a,32
+        call display_char
+        ld a,(column)
+        and 7
+        jr nz,tab
+        ret
+
+; Use two identical copies of the 24-row bitmap. The raster can read
+; all 192 scanlines contiguously even when the first row is near its end.
+wrap_line:
+        call newline
+        call row_wrap_flag
+        ld (hl),1
+        ret
+newline:
+        xor a
+        ld (column),a
+        ld hl,(row_bitmap)
+        inc h
+        ld a,h
+        cp &98
+        jr nz,row_in_range
+        ld h,&80
+row_in_range:
+        ld (row_bitmap),hl
+        ld a,h
+        cp &98
+        call c,reset_wrap_flag   ; only the primary terminal tracks wraps
+        ld hl,(row_bitmap)
+        ld a,(rows_used)
+        cp 23
+        jr z,scroll
+        inc a
+        ld (rows_used),a
+        ret
+scroll:
+        call clear_row
+        inc h
+        ld a,h
+        cp &98
+        jr nz,scroll_in_range
+        ld h,&80
+scroll_in_range:
+        ld (raster_base+1),hl
+        ret
+
+reset_wrap_flag:
+        call row_wrap_flag
+        ld (hl),0
+        ret
+
+row_wrap_flag:
+        ld a,(row_bitmap+1)
+        sub &80
+        ld e,a
+        ld d,0
+        ld hl,wrap_flags
+        add hl,de
+        ld a,(hl)
+        ret
+
+; HL is a page-aligned address. Preserve it across clearing both copies.
+clear_row:
+        push hl
+        call clear_page
+        pop hl
+        push hl
+        ld a,h
+        add a,&18
+        ld h,a
+        call clear_page
+        pop hl
+        ret
+clear_page:
+        ld d,h
+        ld e,1
+        ld bc,255
+        ld (hl),0
+        ldir
+        ret
+
+clear_screen:
+        ld hl,bitmap
+        ld de,bitmap+1
+        ld bc,2*screen_size-1
+        ld (hl),0
+        ldir
+        ld hl,bitmap
+        ld (raster_base+1),hl
+        ld (row_bitmap),hl
+        xor a
+        ld (column),a
+        ld (rows_used),a
+        jr reset_wrap_flag
+
+show_mode:
+        ld hl,heading40
+        ld a,(width)
+        cp 40
+        jr z,print_string
+        ld hl,heading64
+print_string:
+        ld a,(hl)
+        or a
+        ret z
+        inc hl
+        push hl
+        call display_char
+        pop hl
+        jr print_string
+
+; Font rows are left aligned in the byte. Compute the two byte masks
+; once, then merge each of the eight rows into the bitmap and its copy.
+plot_char:
+        sub 32
+        ld h,0
+        ld l,a
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld de,font40
+        ld a,(width)
+        cp 40
+        jr z,font_chosen
+        ld de,font64
+font_chosen:
+        add hl,de
+        push hl
+        ld a,(column)
+        call cell_address
+        ex de,hl
+        pop hl
+        jr draw_glyph
+
+; A = column. Return the first bitmap byte in HL and set the masks.
+cell_address:
+        ld c,a
+        ld a,(width)
+        cp 40
+        ld a,c
+        jr nz,pixel64
+        add a,a
+        add a,c
+        add a,a
+        add a,8
+        ld d,&fc
+        jr pixel_ready
+pixel64:
+        add a,a
+        add a,a
+        ld d,&f0
+pixel_ready:
+        ld c,a
+        and 7
+        ld (pixel_shift),a
+        ld b,a
+        ld e,0
+        xor a
+        or b
+        jr z,mask_ready
+mask_shift:
+        srl d
+        rr e
+        djnz mask_shift
+mask_ready:
+        ld a,d
+        cpl
+        ld (left_mask),a
+        ld a,e
+        cpl
+        ld (right_mask),a
+        srl c
+        srl c
+        srl c
+        ld b,0
+        ld hl,(row_bitmap)
+        add hl,bc
+        ret
+
+draw_glyph:
+        ld a,8
+glyph_row:
+        push af
+        ld a,(pixel_shift)
+        ld b,a
+        ld c,0
+        or a
+        ld a,(hl)
+        jr z,pixels_ready
+shift_glyph:
+        srl a
+        rr c
+        djnz shift_glyph
+pixels_ready:
+        push hl
+        ex de,hl
+        ld b,a
+        ld a,(left_mask)
+        and (hl)
+        or b
+        ld (hl),a
+        call write_mirror
+        ld a,(right_mask)
+        cp &ff
+        jr z,next_scanline
+        inc hl
+        and (hl)
+        or c
+        ld (hl),a
+        call write_mirror
+        dec hl
+next_scanline:
+        ld bc,32
+        add hl,bc
+        ex de,hl
+        pop hl
+        inc hl
+        pop af
+        dec a
+        jr nz,glyph_row
+        ld hl,column
+        inc (hl)
+        ret
+
+; Invert the current cell without changing its glyph or cursor position.
+; A pending wrap keeps the block on the last column until text advances.
+toggle_cursor:
+        ld a,(column)
+        ld hl,width
+        cp (hl)
+        jr c,cursor_column
+        dec a
+cursor_column:
+        call cell_address
+        ld a,8
+cursor_row:
+        push af
+        ld a,(left_mask)
+        cpl
+        xor (hl)
+        ld (hl),a
+        call write_mirror
+        ld a,(right_mask)
+        cpl
+        jr z,cursor_next_row
+        inc hl
+        xor (hl)
+        ld (hl),a
+        call write_mirror
+        dec hl
+cursor_next_row:
+        ld bc,32
+        add hl,bc
+        pop af
+        dec a
+        jr nz,cursor_row
+        ret
+
+write_mirror:
+        ld b,a
+        ld a,h
+        cp &98
+        ret nc                  ; the speed menu writes only to the mirror
+        add a,&18
+        ld h,a
+        ld (hl),b
+        sub &18
+        ld h,a
+        ret
+
+; Use channel A with no noise. The sequence advances
+; against the ROM's frame counter while the menu and serial loop run.
+sound_intro:
+        call sound_stop
+        ld a,7
+        out (ay_select),a
+        ld a,ay_tone_a
+        out (ay_write),a
+        ld hl,intro_notes
+        ld (sound_next),hl
+        jr sound_next_note
+
+sound_bell:
+        ld hl,0
+        ld (sound_next),hl      ; a bell takes priority over the intro
+        ld hl,103
+        ld d,5
+        ld e,10
+        jr sound_play
+
+sound_key_click:
+        ld a,(sound_active)
+        or a
+        ret nz                  ; melody and bell take priority
+
+        ; Give the beeper-like pitch a short, self-silencing AY envelope
+        ; so it is audible through the expansion's audio output.
+        xor a
+        out (ay_select),a
+        ld a,65
+        out (ay_write),a
+        ld a,1
+        out (ay_select),a
+        xor a
+        out (ay_write),a
+        ld a,11
+        out (ay_select),a
+        ld a,64                 ; decay time about 10 ms at 1.625 MHz
+        out (ay_write),a
+        ld a,12
+        out (ay_select),a
+        xor a
+        out (ay_write),a
+        ld a,13
+        out (ay_select),a
+        ld a,9                  ; decay once, then hold at zero
+        out (ay_write),a
+        ld a,8
+        out (ay_select),a
+        ld a,&10                ; channel A follows the envelope
+        out (ay_write),a
+        ret
+
+sound_tick:
+        ld a,(sound_active)
+        or a
+        ret z
+        ld a,(rom_frames)
+        ld hl,sound_deadline
+        sub (hl)
+        jr z,sound_next_note
+        ret p                   ; positive difference means time remains
+sound_next_note:
+        ld hl,(sound_next)
+        ld a,h
+        or l
+        jr z,sound_stop
+        ld a,(hl)
+        or a
+        jr z,sound_stop
+        ld d,a
+        inc hl
+        ld e,(hl)
+        inc hl
+        ld a,(hl)
+        inc hl
+        ld (sound_next),hl
+        ld h,a
+        ld l,e
+        ld e,10
+sound_play:
+        ld a,(rom_frames)
+        sub d
+        ld (sound_deadline),a
+        ld a,1
+        ld (sound_active),a
+        xor a
+        out (ay_select),a
+        ld a,l
+        out (ay_write),a
+        ld a,1
+        out (ay_select),a
+        ld a,h
+        out (ay_write),a
+        ld a,8
+        out (ay_select),a
+        ld a,e
+        out (ay_write),a
+        ret
+
+sound_stop:
+        ld a,8
+        out (ay_select),a
+        xor a
+        out (ay_write),a
+        ld (sound_active),a
+        ld hl,0
+        ld (sound_next),hl
+        ret
+
+; Cycle-timed WRX raster using ZX81 ROM display entry points.
+; See Kelly Abrantes Murta's ZXpand Commander text viewer for timing.
+raster:
+        xor (hl)
+        ld b,7
+raster_delay:
+        djnz raster_delay
+        dec b
+raster_base:
+        ld hl,bitmap
+        ld de,32
+        ld b,192
+raster_line:
+        ld a,h
+        ld i,a
+        ld a,l
+        call scanline+&8000
+        add hl,de
+        dec b
+        jp nz,raster_line
+        call &0292
+        call &0220
+        ld ix,raster
+        jp &02a4
+
+scanline:
+        ld r,a
+        defs 32
+        ret nz
+
+width:          db 40
+column:         db 0
+rows_used:      db 0
+width_pending:  db 0
+width_pressed:  db 0
+baud_factor:    db 0
+row_bitmap:     dw bitmap
+wrap_flags:     defs 24
+lowercase:      db 0
+local_echo:     db 0
+shift_up:       db 1
+last_key:       db 0
+key_candidate:  db 0
+key_frame:      db 0
+rx_remaining:   db 0
+escape_state:   db 0
+pixel_shift:    db 0
+left_mask:      db 0
+right_mask:     db 0
+sound_active:   db 0
+sound_deadline: db 0
+sound_next:     dw 0
+intro_notes:    db 5
+                dw 194
+                db 5
+                dw 154
+                db 5
+                dw 129
+                db 9
+                dw 97
+                db 0
+heading40:      db "ZX81TERM 40 COL",13,10,0
+heading64:      db "ZX81TERM 64 COL",13,10,0
+speed_menu:     db "ZX81TERM - SELECT SERIAL SPEED",13,10,13,10
+                db "1  1200",13,10
+                db "2  2400",13,10
+                db "3  4800",13,10
+                db "4  9600",13,10,13,10
+                db "ENTER keeps current speed",13,10
+                db "SHIFT+SPACE returns to BASIC",0
+baud_factors:   db 1,2,4,8
+; Native ZX81 screen codes, padded to 32 bytes.
+ram_message:
+        db 42,51,38,39,49,42,0,63,61,53,38,51,41,0,45,46,44,45,0,55,38,50
+        defs 10
+serial_message:
+        db 63,61,53,38,51,41,0,56,42,55,46,38,49,0,57,46,50,42,52,58,57
+        defs 11
+
+        read "fonts.inc"
+        db &76
+rem_end:
+run_line:
+        db 0,10
+        dw display_file-run_line-4
+        db &f9,&d4,&c5,&0b,&1d,&22,&21,&1d,&20,&0b,&76 ; RAND USR VAL "16514"
+display_file:
+        db &76
+        repeat 24
+        defs 32
+        db &76
+        rend
+variables:
+        db &80
+image_end:
