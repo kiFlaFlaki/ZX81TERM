@@ -298,12 +298,14 @@ check_shortcut_hold:
         xor a
         ld (shortcut_pending),a
         ld a,b
+        cp &89
+        jp z,transfer_menu
         cp &85
         jr nc,held_arrow
         cp &80
-        jr z,toggle_video_key
+        jp z,toggle_video_key
         cp &83
-        jr z,open_help
+        jp z,open_help
         ld a,(connected)
         or a
         call nz,flow_pause     ; while idle the modem may already be at a new baud
@@ -326,6 +328,8 @@ tap_shortcut:
         xor a
         ld (shortcut_pending),a
         ld a,b
+        cp &89
+        jr z,tapped_transfer
         cp &85
         jr nc,tapped_arrow
         cp &80
@@ -364,6 +368,9 @@ tapped_arrow:
         ld hl,arrow_punctuation
         add hl,de
         ld a,(hl)
+        jp send_key
+tapped_transfer:
+        ld a,91
         jp send_key
 toggle_video_key:
         call toggle_video
@@ -896,7 +903,7 @@ normal_keys:
 shifted_keys:
         ; Native ZX81 ASCII legends plus terminal shortcuts and extra symbols.
         db 0,":;?/"
-        db &80,"#[%_"
+        db &80,"#",&89,"%_"
         db 27,9,&82,"]",92
         db "!@&",39,&85
         db 8,&83,&88,&87,&86
@@ -904,7 +911,7 @@ shifted_keys:
         db &81,"=+-^"
         db &84,",><*"
 shortcut_keys:
-        db 6,31,0,22,0,20,25,24,23 ; A, Enter, 9, then 5/6/7/8
+        db 6,31,0,22,0,20,25,24,23,8 ; A, Enter, 9, 5/6/7/8, D
 arrow_suffixes: db "DBAC"       ; left, down, up, right
 arrow_punctuation: db 96,"}{|"
 
@@ -2171,7 +2178,8 @@ help_text:      db "ZX81TERM HELP (S = SHIFT)",13,10,13,10
                 db "ENTER: send carriage return",13,10
                 db "S+0: backspace   S+Q: Escape",13,10
                 db "S+W: tab         S+SPACE: BASIC",13,10,13,10
-                db "S+5/6/7/8 hold: left/down/up/right",13,10,13,10
+                db "S+5/6/7/8 hold: left/down/up/right",13,10
+                db "S+D hold: SD file transfer",13,10,13,10
                 db "Shifted punctuation (same order):",13,10
                 db "ZXCV  :;?/     POIU  ",34,")($",13,10
                 db "LKJ   =+-      .MNB  ,><*",13,10
@@ -2192,6 +2200,9 @@ stalled_message:
         defs 15
 
         read "ansi.asm"
+        read "transfer.asm"
+        read "xmodem.asm"
+        read "zmodem.asm"
 
         align 256
 glyph_shifts:

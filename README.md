@@ -27,6 +27,16 @@ The monochrome display maps ANSI black backgrounds to the current screen's norma
 
 Hold **Shift+5**, **Shift+6**, **Shift+7**, or **Shift+8** to send Left, Down, Up, or Right. Tap these keys to type their usual punctuation.
 
+## SD card file transfers
+
+1. Connect to the BBS using an 8-bit transparent modem connection. Disable PETSCII translation and serial XON/XOFF for binary file transfers. In particular, choose a ZiModem dial option without the `X` flag. If the connection uses Telnet, both ends need to pass binary data.
+2. Select the file and protocol at the remote end. Hold **Shift+D** in ZX81TERM, then press **1** to receive with XMODEM, **2** to send with XMODEM, **3** to receive with ZMODEM, or **4** to send with ZMODEM.
+3. Enter a filename in the current ZXpand SD directory, such as `FILE.BIN`. Use a DOS 8.3 name with letters, digits or hyphens and an explicit extension. For a download, this is the name to save on the card. For an upload, this is the file to read. Press **Enter** to start, or **Shift+Space** to cancel.
+
+Downloads use `ZX81TERM.TMP` in the current directory and rename it after the transfer and size check succeed. A download refuses to overwrite an existing destination or temporary file. Cancelling removes the temporary file when the card responds. Transfers need ZXpand file and serial commands and high RAM through `$B7FF`.
+
+XMODEM supports checksum and CRC-16. It receives 128-byte and 1 KiB blocks and sends 128-byte blocks. XMODEM carries no exact file length, so downloads retain any padding the sender added. ZMODEM uses CRC-16 and transfers one file per session with an exact byte count.
+
 ## Running above 1200 baud
 
 At 2400, 4800 and 9600 baud, ZX81TERM sends XOFF as the ZXpand receive queue fills and XON once it drains. This lets the modem send at the selected baud while the ZX81 draws at its own pace. The modem must honor software flow control in both command mode and the selected BBS connection.
@@ -75,6 +85,7 @@ Hold **Shift+A** to invert the active picture, including the status lines and me
 | **SHIFT+W** | Send ASCII tab |
 | **SHIFT+Q** | Send ASCII Escape |
 | **SHIFT+5/6/7/8**, hold | Send ANSI Left/Down/Up/Right |
+| **SHIFT+D**, hold | Open the SD card file transfer menu |
 
 Shifted ASCII punctuation follows the ZX81 key legends wherever the stock keyboard has a matching printable ASCII character. The remaining symbols use the spare shifted keys. The printed pound sign is outside ASCII, so **SHIFT+SPACE** remains the exit shortcut.
 
@@ -92,7 +103,7 @@ Shifted ASCII punctuation follows the ZX81 key legends wherever the stock keyboa
 
 ## Build
 
-Use the ABASM Z80 assembler. Run this from the directory containing `zx81term.asm`, `ansi.asm`, and `fonts.inc`.
+Use the ABASM Z80 assembler. Run this from the directory containing `zx81term.asm`, `ansi.asm`, `transfer.asm`, `xmodem.asm`, `zmodem.asm`, and `fonts.inc`.
 
 ```sh
 python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
@@ -100,7 +111,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included ANSI cursor movement, erases, reports, attributes, line drawing, and arrow keys, along with paced modem bursts at all four speeds, 9600-baud input that continued after XOFF, all three bitmap modes, 24-row scrolling, the fixed status bars, help and baud overlays, editing, and sound. The ANSI build has yet to be verified on physical hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand SD and serial, and AY I/O. Both protocols were tested in both directions against lrzsz. The tests also exercised XMODEM CRC recovery, cancellation, short SD writes, existing-file protection, and ZMODEM transfers beyond 64 KiB. Physical hardware verification is pending.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
