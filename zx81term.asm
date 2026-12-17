@@ -116,6 +116,7 @@ frame_rate_ready:
         ld (key_frame),a
         ld a,40
         ld (width),a
+        call ansi_init
         call normal_video
         call clear_screen
         ld hl,top_bar
@@ -187,6 +188,7 @@ poll_keyboard:
         jp z,check_shortcut_hold
         cp &80
         jr nc,local_key
+send_key:
         push af
         call serial_send
         jr c,send_failed
@@ -212,14 +214,10 @@ send_failed:
         jp active_failed
 
 local_key:
-        cp &80
-        jr z,start_shortcut_hold
-        cp &81
-        jr z,start_shortcut_hold
         cp &82
         jr z,change_echo
-        cp &83
-        jr z,start_shortcut_hold
+        cp &84
+        jr nz,start_shortcut_hold
 exit_terminal:
         call flow_resume
         call stop_display
@@ -271,14 +269,12 @@ check_shortcut_hold:
         ld a,(shortcut_pending)
         or a
         jp z,main_loop
-        cp &81
-        ld b,31                  ; Enter's one-based matrix position
-        jr z,check_shortcut_key
-        cp &80
-        ld b,6                   ; A's one-based matrix position
-        jr z,check_shortcut_key
-        ld b,22                  ; 9's one-based matrix position
-check_shortcut_key:
+        sub &80
+        ld e,a
+        ld d,0
+        ld hl,shortcut_keys
+        add hl,de
+        ld b,(hl)
         ld a,(last_key)
         cp b
         jr nz,tap_shortcut
@@ -293,6 +289,8 @@ check_shortcut_key:
         xor a
         ld (shortcut_pending),a
         ld a,b
+        cp &85
+        jr nc,held_arrow
         cp &80
         jr z,toggle_video_key
         cp &83
@@ -319,11 +317,42 @@ tap_shortcut:
         xor a
         ld (shortcut_pending),a
         ld a,b
+        cp &85
+        jr nc,tapped_arrow
         cp &80
         jp z,change_case
         cp &81
         jp z,change_width
         jp clear_key
+held_arrow:
+        sub &85
+        ld e,a
+        ld d,0
+        ld hl,arrow_suffixes
+        add hl,de
+        ld a,(hl)
+        push af
+        ld a,27
+        call ansi_send_byte
+        ld a,(ansi_app_cursor)
+        or a
+        ld a,91
+        jr z,arrow_prefix_ready
+        ld a,79
+arrow_prefix_ready:
+        call ansi_send_byte
+        pop af
+        call ansi_send_byte
+        call sound_key_click
+        jp main_loop
+tapped_arrow:
+        sub &85
+        ld e,a
+        ld d,0
+        ld hl,arrow_punctuation
+        add hl,de
+        ld a,(hl)
+        jp send_key
 toggle_video_key:
         call toggle_video
         jp main_loop
@@ -344,6 +373,8 @@ baud_menu:
 text_overlay:
         ld (help_open),a
         ld (overlay_text),hl
+        xor a
+        ld (glyph_inverse+1),a
         ld hl,(raster_base+1)
         push hl
         ld hl,(row_bitmap)
@@ -415,6 +446,7 @@ restore_baud_screen:
         ld de,mirror
         ld bc,screen_size
         call copy_with_receive
+        call ansi_update_inverse
         pop af
         pop hl
         ld (raster_base+1),hl
@@ -854,56 +886,138 @@ shifted_keys:
         db 0,":;?/"
         db &80,"#[%_"
         db 27,9,&82,"]",92
-        db "!@&",39,96
-        db 8,&83,"|{}"
+        db "!@&",39,&85
+        db 8,&83,&88,&87,&86
         db 34,")($~"
         db &81,"=+-^"
         db &84,",><*"
+shortcut_keys:
+        db 6,31,0,22,0,20,25,24,23 ; A, Enter, 9, then 5/6/7/8
+arrow_suffixes: db "DBAC"       ; left, down, up, right
+arrow_punctuation: db 96,"}{|"
 
-; Discard ANSI CSI and OSC sequences. Other C0 handling is in display_char.
+; Route ANSI commands and suppress terminal control strings.
 receive_char:
         ld b,a
         ld a,(escape_state)
         or a
-        jr z,rx_text
+        jp z,rx_text
+        ld c,a
+        ld a,b
+        cp 24                   ; CAN and SUB cancel an escape sequence
+        jp z,rx_reset
+        cp 26
+        jp z,rx_reset
+        ld a,c
         cp 1
         jr z,rx_esc
         cp 2
-        jr z,rx_csi
-        cp 4
-        jr z,rx_osc_end
-        ld a,b                  ; OSC ends with BEL or ESC backslash
+        jp z,rx_csi
+        cp 5
+        jp z,rx_ignore_csi
+        cp 6
+        jp z,rx_charset
         cp 7
-        jr z,rx_reset
+        jp z,rx_ignore_esc
+        cp 4
+        jr z,rx_string_end
+        ld a,b
+        cp 7
+        jr z,rx_string_bell
         cp 27
         ret nz
         ld a,4
-        jr rx_state
-rx_osc_end:
+        jp rx_state
+rx_string_end:
         ld a,b
         cp 92
-        jr z,rx_reset
+        jp z,rx_reset
         cp 7
-        jr z,rx_reset
+        jr z,rx_string_bell
         cp 27
         ret z
         ld a,3
-        jr rx_state
+        jp rx_state
+rx_string_bell:
+        ld a,(escape_string_bel)
+        or a
+        jp nz,rx_reset
+        ld a,3
+        jp rx_state
 rx_esc:
+        xor a
+        ld (escape_state),a
         ld a,b
         cp 91
-        jr z,rx_start_csi
+        jp z,ansi_begin_csi
         cp 93
-        jr nz,rx_reset
+        jr z,rx_start_osc
+        cp 80
+        jr z,rx_start_string
+        cp 88
+        jr z,rx_start_string
+        cp 94
+        jr z,rx_start_string
+        cp 95
+        jr z,rx_start_string
+        cp 40
+        jr z,rx_start_charset
+        cp 55
+        jp z,ansi_save
+        cp 56
+        jp z,ansi_restore
+        cp 68
+        jp z,ansi_index
+        cp 69
+        jp z,newline
+        cp 77
+        jp z,ansi_reverse_index
+        cp 99
+        jp z,ansi_reset_screen
+        cp 27
+        jp z,rx_start_esc
+        sub 32                  ; unsupported ESC intermediates
+        cp 16
+        ret nc
+        ld a,7
+        jp rx_state
+rx_start_osc:
+        ld a,1
+        jr rx_set_string
+rx_start_string:
+        xor a
+rx_set_string:
+        ld (escape_string_bel),a
         ld a,3
-        jr rx_state
-rx_start_csi:
-        ld a,2
-        jr rx_state
+        jp rx_state
+rx_start_charset:
+        ld a,6
+        jp rx_state
+rx_charset:
+        xor a
+        ld (ansi_graphics),a
+        ld a,b
+        cp 48
+        jr nz,rx_reset
+        ld a,1
+        ld (ansi_graphics),a
+        jp rx_reset
+rx_ignore_esc:
+        ld a,b
+        cp 27
+        jp z,rx_start_esc
+        cp 48
+        ret c
+        jp rx_reset
 rx_csi:
         ld a,b
         cp 27
-        jr z,rx_start_esc
+        jp z,rx_start_esc
+        jp ansi_csi
+rx_ignore_csi:
+        ld a,b
+        cp 27
+        jp z,rx_start_esc
         cp 64
         ret c
 rx_reset:
@@ -919,17 +1033,18 @@ rx_text:
         jr nz,track_received_text
 rx_start_esc:
         ld a,1
-        jr rx_state
+        jp rx_state
 track_received_text:
         push af
         call track_modem_response
         pop af
+        jp ansi_graphic_char
 
 display_char:
         cp 13
         jr z,carriage_return
         cp 10
-        jp z,newline
+        jp z,ansi_linefeed
         cp 8
         jr z,backspace
         cp 9
@@ -938,12 +1053,13 @@ display_char:
         ret c
         cp 127
         ret nc
+display_printable:
         ld b,a
         ld a,(width)
         ld hl,column
         cp (hl)
         push bc
-        call z,wrap_line
+        call z,wrap_or_overwrite
         pop bc
         ld a,b
         jp plot_char
@@ -1000,6 +1116,14 @@ tab:
         ret
 
 ; Two copies let the raster read the text contiguously across a ring wrap.
+wrap_or_overwrite:
+        ld a,(ansi_autowrap)
+        or a
+        jr nz,wrap_line
+        ld a,(width)
+        dec a
+        ld (column),a
+        ret
 wrap_line:
         call newline
         call row_wrap_flag
@@ -1028,7 +1152,8 @@ count_rows:
 scroll:
         ; HL points to the spare row, outside the displayed text window.
         ; Clear it before exposing it to the raster.
-        call clear_row
+        call ansi_background_byte
+        call fill_text_row
         ld hl,(raster_base+1)
         call next_bitmap_page
         ld (raster_base+1),hl
@@ -1058,16 +1183,16 @@ row_wrap_flag:
         ret
 
 ; HL is a page-aligned address. Preserve it across clearing both copies.
-clear_row:
-        xor a
+fill_text_row:
         push hl
         call fill_page
         pop hl
         push hl
+        ld b,a
         ld a,h
         add a,ring_rows
         ld h,a
-        xor a
+        ld a,b
         call fill_page
         pop hl
         ret
@@ -1080,10 +1205,12 @@ fill_page:
         ret
 
 clear_screen:
+        xor a
+blank_text_screen:
         ld hl,bitmap
         ld de,bitmap+1
         ld bc,2*screen_size-1
-        ld (hl),0
+        ld (hl),a
         call copy_with_receive
         ld hl,bitmap
         ld (raster_base+1),hl
@@ -1091,7 +1218,13 @@ clear_screen:
         xor a
         ld (column),a
         ld (rows_used),a
-        jr reset_wrap_flag
+        ld hl,wrap_flags
+        ld b,ring_rows
+clear_wrap_flags:
+        ld (hl),a
+        inc hl
+        djnz clear_wrap_flags
+        ret
 
 print_string:
         ld a,(hl)
@@ -1101,18 +1234,22 @@ print_string:
         push hl
         call display_char
         pop hl
+        call maybe_service_print
+        jr print_string
+maybe_service_print:
         ld a,(print_budget)
         dec a
         ld (print_budget),a
-        jr nz,print_string
+        ret nz
         ld a,8
         ld (print_budget),a
-        call service_display_receive
-        jr print_string
+        jp service_display_receive
 
 ; Font rows are left aligned in the byte. Compute the two byte masks
 ; once, then merge each of the eight rows into the bitmap and its copy.
 plot_char:
+        cp 176
+        jp nc,ansi_plot_graphic
         sub 32
         ld h,0
         ld l,a
@@ -1245,6 +1382,9 @@ next_scanline:
 ; Invert the current cell without changing its glyph or cursor position.
 ; A pending wrap keeps the block on the last column until text advances.
 toggle_cursor:
+        ld a,(cursor_visible)
+        or a
+        ret z
         ld a,(column)
         ld hl,width
         cp (hl)
@@ -1300,13 +1440,11 @@ status_begin:
         ld (glyph_inverse+1),a
         ret
 status_end:
-        xor a
-        ld (glyph_inverse+1),a
         ld hl,(status_saved_width)
         ld (width),hl
         ld hl,(status_saved_row)
         ld (row_bitmap),hl
-        ret
+        jp ansi_update_inverse
 
 draw_status_bars:
         xor a
@@ -1904,6 +2042,7 @@ rx_poll_count:  db 0
 rx_signature:   dw 0
 rx_streak:      db 0
 escape_state:   db 0
+escape_string_bel: db 0
 pixel_shift:    db 0
 sound_active:   db 0
 sound_deadline: db 0
@@ -1963,6 +2102,7 @@ help_text:      db "ZX81TERM HELP (S = SHIFT)",13,10,13,10
                 db "ENTER: send carriage return",13,10
                 db "S+0: backspace   S+Q: Escape",13,10
                 db "S+W: tab         S+SPACE: BASIC",13,10,13,10
+                db "S+5/6/7/8 hold: left/down/up/right",13,10,13,10
                 db "Shifted punctuation (same order):",13,10
                 db "ZXCV  :;?/     POIU  ",34,")($",13,10
                 db "LKJ   =+-      .MNB  ,><*",13,10
@@ -1981,6 +2121,8 @@ serial_message:
 stalled_message:
         db 63,61,53,38,51,41,0,55,61,0,56,57,38,49,49,42,41
         defs 15
+
+        read "ansi.asm"
 
         align 256
 glyph_shifts:

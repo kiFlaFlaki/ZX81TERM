@@ -11,11 +11,19 @@ ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi mod
 5. With the modem in command mode and set to the selected speed, 8 data bits, no parity, and 1 stop bit, type `AT` and press **ENTER**. The modem should reply `OK`. The program uses TX, RX and ground without hardware flow control. Match the baud and flow control settings on your modified ZiModem firmware. On breakout variants with a TTL-only connector, use an RS-232 level adapter.
 6. For a Telnet BBS, replace the name and port in `ATDT"bbs.example.org:23"` and press **ENTER**. Use **SHIFT+P** for the quotes and **SHIFT+Z** for the colon. To get back to ZiModem command mode during a stream, pause, type `+++`, then pause again. Use **SHIFT+K** for the plus sign.
 
-The block cursor shows where text will appear in every width. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs. It suppresses common ANSI CSI and OSC sequences, so choose a plain ASCII mode on BBSes that offer one.
+The block cursor shows where text will appear in every width. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs.
 
 ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It reads a batch of serial bytes before drawing them. At 9600 baud it uses smaller batches so it can check the receive queue more often.
 
 Hold **Shift+Enter** for about half a second to reopen the baud menu. The terminal restores the displayed text when you leave the menu. Change speeds with the modem in command mode and no transfer in progress.
+
+## ANSI BBS support
+
+Choose **ANSI** on a BBS that offers it. ZX81TERM handles cursor movement, positioning, saving, restoring, and reporting. It supports character, line, and screen erases, cursor visibility, automatic wrap control, and application cursor keys. The BBS can draw in the 24 text rows in any column mode. For screens laid out for 80 columns, tap **Shift+Enter** to select 80 columns before dialing.
+
+The monochrome display supports reverse video and maps basic and bright background colors to light or dark. DEC line drawing and the CP437 box-drawing, shade, and block characters are supported. Foreground colors, scrolling regions, and alternate screens are ignored.
+
+Hold **Shift+5**, **Shift+6**, **Shift+7**, or **Shift+8** to send Left, Down, Up, or Right. Tap these keys to type their usual punctuation.
 
 ## Running above 1200 baud
 
@@ -64,6 +72,7 @@ Hold **Shift+A** to invert the active picture, including the status lines and me
 | **SHIFT+0** | Send ASCII backspace and erase the previous displayed character on echo |
 | **SHIFT+W** | Send ASCII tab |
 | **SHIFT+Q** | Send ASCII Escape |
+| **SHIFT+5/6/7/8**, hold | Send ANSI Left/Down/Up/Right |
 
 Shifted ASCII punctuation follows the ZX81 key legends wherever the stock keyboard has a matching printable ASCII character. The remaining symbols use the spare shifted keys. The printed pound sign is outside ASCII, so **SHIFT+SPACE** remains the exit shortcut.
 
@@ -81,7 +90,7 @@ Shifted ASCII punctuation follows the ZX81 key legends wherever the stock keyboa
 
 ## Build
 
-Use the ABASM Z80 assembler. Run this from the directory containing `zx81term.asm` and `fonts.inc`.
+Use the ABASM Z80 assembler. Run this from the directory containing `zx81term.asm`, `ansi.asm`, and `fonts.inc`.
 
 ```sh
 python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
@@ -89,7 +98,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included paced modem bursts at all four speeds, 9600-baud input that continued after XOFF during streaming and help, stale serial responses and legitimate repeated characters, all three bitmap modes, 24-row scrolling, status bars, PAL/NTSC border counts, the connection timer, help and baud overlays, editing, and sound. High-speed serial stability and the revised raster have yet to be verified on physical hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included ANSI cursor movement, erases, reports, attributes, line drawing, and arrow keys, along with paced modem bursts at all four speeds, 9600-baud input that continued after XOFF, all three bitmap modes, 24-row scrolling, the fixed status bars, help and baud overlays, editing, and sound. The ANSI build has yet to be verified on physical hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
