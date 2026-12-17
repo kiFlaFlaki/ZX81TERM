@@ -19,9 +19,9 @@ Hold **Shift+Enter** for about half a second to reopen the baud menu. The termin
 
 ## Status lines and help
 
-The inverse top line shows the ZX81TERM version at the left and the selected baud rate at the far right. The inverse bottom line shows the column mode, connection state and elapsed time, and `S9 HELP` at the right. Hold **Shift+9** to open the shortcut guide and press **Enter** to return to the same screen. A quick tap of **Shift+9** clears the terminal text. Serial reads pause while help is open.
+The inverse top line shows the ZX81TERM version at the left and the selected baud rate at the far right. The inverse bottom line shows the column mode, connection state and elapsed time, and `S9-HELP` at the right. Hold **Shift+9** to open the shortcut guide and press **Enter** to return to the same screen. A quick tap of **Shift+9** clears the terminal text. Serial reads pause while help is open.
 
-Connection state tracks the modem's verbose `CONNECT`, `NO CARRIER`, and `READY.` responses. It reports the dial-up session, independently of the modem's Wi-Fi association. The timer starts at `CONNECT` and holds the last elapsed time when the session ends. If your modem uses numeric responses, send `ATV1` in command mode to enable the words ZX81TERM recognizes.
+Connection state tracks the modem's verbose `CONNECT`, `NO CARRIER`, and `READY.` responses. It reports the dial-up session, independently of the modem's Wi-Fi association. The timer starts at `CONNECT` and holds the last elapsed time when the session ends. ZX81TERM recognizes `NO CARRIER` even if it follows remote text on the same line. If your modem uses numeric responses, send `ATV1` in command mode to enable the words ZX81TERM recognizes.
 
 ## Sound
 

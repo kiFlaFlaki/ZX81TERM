@@ -78,6 +78,7 @@ entry:                          ; 16514
         ld (sound_active),a
         ld (connected),a
         ld (response_len),a
+        ld (carrier_match),a
         ld (status_dirty),a
         call reset_connection_time
         ld bc,&fffe
@@ -1019,7 +1020,7 @@ draw_connection:
         ld hl,status_connected
         jp print_string
 draw_elapsed:
-        ld a,24
+        ld a,23
         ld (column),a
         ld hl,connection_time
         jp print_string
@@ -1042,6 +1043,21 @@ update_status:
 ; Match textual Hayes result lines arriving from the modem. Require
 ; the complete word, so the Wi-Fi banner "CONNECTED TO" is ignored.
 track_modem_response:
+        cp 97
+        jr c,response_case_ready
+        cp 123
+        jr nc,response_case_ready
+        sub 32
+response_case_ready:
+        ld b,a
+        ld a,(connected)
+        or a
+        ld a,b
+        jr z,buffer_modem_response
+        push af
+        call track_carrier_loss
+        pop af
+buffer_modem_response:
         cp 13
         jr z,check_modem_response
         cp 10
@@ -1074,9 +1090,6 @@ check_modem_response:
         ld de,result_connect
         call match_modem_result
         jr z,mark_connected
-        ld de,result_no_carrier
-        call match_modem_result
-        jr z,mark_disconnected
         ld de,result_ready
         call match_modem_result
         ret nz
@@ -1086,6 +1099,7 @@ mark_disconnected:
         ret z
         xor a
         ld (connected),a
+        ld (carrier_match),a
         jr connection_dirty
 mark_connected:
         ld a,(connected)
@@ -1130,6 +1144,59 @@ result_suffix:
 invalid_result_suffix:
         ld a,1
         or a
+        ret
+
+; A modem may append NO CARRIER to text already on the current line.
+; Recognize it incrementally, before the next CR/LF or numeric suffix.
+track_carrier_loss:
+        ld hl,carrier_match
+        cp 13
+        jr z,carrier_end
+        cp 10
+        jr z,carrier_end
+        ld b,a
+        ld a,(hl)
+        cp carrier_length
+        jr nc,carrier_suffix
+        ld e,a
+        ld d,0
+        ld hl,result_no_carrier
+        add hl,de
+        ld a,b
+        cp (hl)
+        jr nz,carrier_restart
+        ld hl,carrier_match
+        inc (hl)
+        ret
+carrier_suffix:
+        ld a,b
+        cp 32
+        jr z,carrier_space
+        cp 9
+        jr z,carrier_space
+        ld a,(hl)
+        cp carrier_length+1
+        jr nz,carrier_restart
+        ld a,b
+        sub 48
+        cp 10
+        jp c,mark_disconnected
+carrier_restart:
+        ld hl,carrier_match
+        ld (hl),0
+        ld a,b
+        cp 78                   ; a mismatch can start a new "NO CARRIER"
+        ret nz
+        inc (hl)
+        ret
+carrier_space:
+        ld (hl),carrier_length+1
+        ret
+carrier_end:
+        ld a,(hl)
+        ld (hl),0
+        cp carrier_length
+        jp nc,mark_disconnected
         ret
 
 reset_connection_time:
@@ -1416,9 +1483,11 @@ connection_deadline: db 0
 connection_time: defs 9
 time_zero:      db "00:00:00",0
 response_len:   db 0
+carrier_match:  db 0
 response_text:  defs 13
 result_connect: db "CONNECT",0
-result_no_carrier: db "NO CARRIER",0
+result_no_carrier: db "NO CARRIER"
+carrier_length  equ $-result_no_carrier
 result_ready:   db "READY.",0
 status_title:   db "ZX81TERM v1.0",0
 status_bauds:   db "1200 BAUD",0
@@ -1430,7 +1499,7 @@ status_mode64:  db "64 COL",0
 status_mode80:  db "80 COL",0
 status_connected: db "CONNECTED   ",0
 status_disconnected: db "DISCONNECTED",0
-status_help:    db "S9 HELP",0
+status_help:    db "S9-HELP",0
 intro_notes:    db 5
                 dw 194
                 db 5
