@@ -46,11 +46,14 @@ Each keystroke sent to the modem makes a short, decaying AY tone with a Spectrum
 
 ## ZX81 keys
 
+Hold **Shift+A** to invert the active picture, including the status lines and menus. Hold it again to return to normal video. The stock ZX81's outer video border is outside the controllable picture, so it remains white.
+
 | Key | Action |
 | --- | --- |
 | **SHIFT+ENTER**, tap | Cycle through 40, 64, and 80 columns and clear the screen |
 | **SHIFT+ENTER**, hold | Reopen the baud-rate selection menu |
-| **SHIFT+A** | Toggle keyboard input between uppercase and lowercase |
+| **SHIFT+A**, tap | Toggle keyboard input between uppercase and lowercase |
+| **SHIFT+A**, hold | Toggle normal and inverse video |
 | **SHIFT+1** | Send `!` |
 | **SHIFT+3** | Send `&` |
 | **SHIFT+E** | Toggle local echo |

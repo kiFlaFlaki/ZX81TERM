@@ -116,6 +116,7 @@ frame_rate_ready:
         ld (key_frame),a
         ld a,40
         ld (width),a
+        call normal_video
         call clear_screen
         ld hl,top_bar
         xor a
@@ -212,7 +213,7 @@ send_failed:
 
 local_key:
         cp &80
-        jr z,change_case
+        jr z,start_shortcut_hold
         cp &81
         jr z,start_shortcut_hold
         cp &82
@@ -273,6 +274,9 @@ check_shortcut_hold:
         cp &81
         ld b,31                  ; Enter's one-based matrix position
         jr z,check_shortcut_key
+        cp &80
+        ld b,6                   ; A's one-based matrix position
+        jr z,check_shortcut_key
         ld b,22                  ; 9's one-based matrix position
 check_shortcut_key:
         ld a,(last_key)
@@ -289,6 +293,8 @@ check_shortcut_key:
         xor a
         ld (shortcut_pending),a
         ld a,b
+        cp &80
+        jr z,toggle_video_key
         cp &83
         jr z,open_help
         ld a,(connected)
@@ -313,9 +319,14 @@ tap_shortcut:
         xor a
         ld (shortcut_pending),a
         ld a,b
+        cp &80
+        jp z,change_case
         cp &81
         jp z,change_width
         jp clear_key
+toggle_video_key:
+        call toggle_video
+        jp main_loop
 open_help:
         call flow_pause
         jp c,active_failed
@@ -1731,6 +1742,29 @@ sound_stop:
 
 ; Cycle-timed WRX raster using ZX81 ROM display entry points.
 ; See Kelly Abrantes Murta's ZXpand Commander text viewer for timing.
+toggle_video:
+        ld a,(raster_top_call+1)
+        cp scanline & 255
+        jr nz,normal_video
+        ld a,scanline_inverse & 255
+        ld b,scanline_z_inverse & 255
+        jr set_video_calls
+normal_video:
+        ld a,scanline & 255
+        ld b,scanline_z & 255
+set_video_calls:
+        ; All four scanline routines share a page. Only the low
+        ; bytes of the CALL targets change, so scanline timing is fixed.
+        ld (raster_top_call+1),a
+        ld (raster_text_call+1),a
+        ld (raster_bottom_call+1),a
+        ld a,b
+        ld (raster_top_end_call+1),a
+        ld (raster_text_start_call+1),a
+        ld (raster_text_end_call+1),a
+        ld (raster_bottom_start_call+1),a
+        ret
+
 raster:
         xor (hl)
         ld b,7
@@ -1744,6 +1778,7 @@ raster_top:
         ld a,h
         ld i,a
         ld a,l
+raster_top_call:
         call scanline+&8000
         add hl,de
         dec b
@@ -1755,6 +1790,7 @@ raster_top:
         ld a,h
         ld i,a
         ld a,l
+raster_top_end_call:
         call scanline_z+&8000
 raster_base:
         ld hl,bitmap
@@ -1764,6 +1800,7 @@ raster_base:
         ld a,h
         ld i,a
         ld a,l
+raster_text_start_call:
         call scanline_z+&8000
         add hl,de
         dec b
@@ -1772,6 +1809,7 @@ raster_text:
         ld a,h
         ld i,a
         ld a,l
+raster_text_call:
         call scanline+&8000
         add hl,de
         dec b
@@ -1780,6 +1818,7 @@ raster_text:
         ld a,h
         ld i,a
         ld a,l
+raster_text_end_call:
         call scanline_z+&8000
         ld hl,bottom_bar
         ld bc,8*256
@@ -1788,6 +1827,7 @@ raster_text:
         ld a,h
         ld i,a
         ld a,l
+raster_bottom_start_call:
         call scanline_z+&8000
         add hl,de
         dec b
@@ -1796,6 +1836,7 @@ raster_bottom:
         ld a,h
         ld i,a
         ld a,l
+raster_bottom_call:
         call scanline+&8000
         add hl,de
         dec b
@@ -1810,6 +1851,7 @@ raster_bottom:
         ld ix,raster
         jp &02a4
 
+        align 256
 scanline:
         ld r,a
         defs 32
@@ -1817,6 +1859,18 @@ scanline:
 scanline_z:
         ld r,a
         defs 32
+        ret z
+scanline_inverse:
+        ld r,a
+        repeat 32
+        db &80                    ; ULA inverts these 8 pixels
+        rend
+        ret nz
+scanline_z_inverse:
+        ld r,a
+        repeat 32
+        db &80
+        rend
         ret z
 
 width:          db 40
@@ -1903,7 +1957,8 @@ help_text:      db "ZX81TERM HELP (S = SHIFT)",13,10,13,10
                 db "S+ENTER tap: 40 / 64 / 80 columns",13,10
                 db "S+ENTER hold: baud menu",13,10
                 db "S+9 tap: clear text; hold: help",13,10
-                db "S+A: uppercase/lowercase",13,10
+                db "S+A tap: uppercase/lowercase",13,10
+                db "S+A hold: inverse screen",13,10
                 db "S+E: local echo on/off",13,10
                 db "ENTER: send carriage return",13,10
                 db "S+0: backspace   S+Q: Escape",13,10
