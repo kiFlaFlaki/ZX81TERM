@@ -1011,7 +1011,7 @@ select_bottom_status:
         ld (row_bitmap),hl
         ret
 draw_connection:
-        ld a,10
+        ld a,9
         ld (column),a
         ld a,(connected)
         or a
@@ -1497,8 +1497,8 @@ status_bauds:   db "1200 BAUD",0
 status_mode40:  db "40 COL",0
 status_mode64:  db "64 COL",0
 status_mode80:  db "80 COL",0
-status_connected: db "CONNECTED   ",0
-status_disconnected: db "DISCONNECTED",0
+status_connected: db " CONNECTED   ",0
+status_disconnected: db "DISCONNECTED ",0
 status_help:    db "S9-HELP",0
 intro_notes:    db 5
                 dw 194
