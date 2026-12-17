@@ -611,23 +611,95 @@ ansi_dec_graphic:
 
 ansi_plot_graphic:
         sub 176
+        ld l,a
+        ld h,0
+        ld de,ansi_zx81_chars
+        add hl,de
+        ld a,(hl)
+        ld de,zx81_graphics
+        bit 7,a
+        jr z,ansi_native_index
+        res 7,a
+        ld de,zx81_graphics_inverse
+ansi_native_index:
         ld h,0
         ld l,a
         add hl,hl
         add hl,hl
         add hl,hl
-        ld a,(width)
-        cp 40
-        ld de,graphics40
-        jp z,font_chosen
-        cp 64
-        ld de,graphics64
-        jp z,font_chosen
-        ld de,graphics80
         jp font_chosen
 
-ansi_dec_chars: db "*",176,"????????",217,191,218,192,197
+ansi_dec_chars: db 224,176,"????????",217,191,218,192,197
                 db 196,196,196,196,196,195,180,193,194,179,"<>P!$."
+
+; CP437 B0-DF, then the DEC diamond. Bit 7 is the ZX81 inverse bit.
+; Boxes join at the top-left quarter. The upper half extends a rule to the
+; right and the lower-left quarter extends it downward.
+ansi_zx81_chars:
+        db 9,8,&89,5,5,5,5,5           ; B0-B7 shades, vertical, left joins
+        db 5,5,5,5,1,1,1,5            ; B8-BF
+        db 3,3,7,7,3,7,7,7            ; C0-C7 right joins, tees, horizontal
+        db 3,7,3,7,7,3,7,3            ; C8-CF
+        db 3,7,7,3,3,7,7,7            ; D0-D7
+        db 7,1,7,&80,&83,5,&85,3      ; D8-DF corners and solid/half blocks
+        db 6                          ; DEC diamond as opposing quarters
+
+; Cache ROM characters 0-10 in the current cell width. ROM rows stay eight
+; pixels high. Sample each horizontal half so the quadrant boundaries stay
+; aligned at 6, 4 and 3 pixels. The three-pixel cells use two pixels on the left.
+zx81_graphics_rom  equ &1e00
+zx81_graphics_size equ 11*8
+
+prepare_zx81_graphics:
+        ld a,(width)
+        cp 40
+        jr z,zx81_pack_six
+        cp 64
+        ld bc,&c008
+        ld a,&e0
+        jr nz,zx81_pack_ready
+        ld c,&0c
+        ld a,&f0
+        jr zx81_pack_ready
+zx81_pack_six:
+        ld bc,&e007
+        ld a,&fc
+zx81_pack_ready:
+        ld (zx81_pack_inverse+1),a
+        ld a,b
+        ld (zx81_pack_left+1),a
+        ld a,c
+        ld (zx81_pack_right+1),a
+        ld hl,zx81_graphics_rom
+        ld de,zx81_graphics
+        ld b,zx81_graphics_size
+zx81_pack_row:
+        ld a,(hl)
+zx81_pack_left:
+        and 0
+        ld c,a
+        ld a,(hl)
+zx81_pack_right:
+        and 0
+        add a,a
+        add a,a
+        or c
+        ld (de),a
+        push hl
+        ld hl,zx81_graphics_size
+        add hl,de
+zx81_pack_inverse:
+        xor 0
+        ld (hl),a
+        pop hl
+        inc hl
+        inc de
+        djnz zx81_pack_row
+        ret
+
+zx81_graphics:         defs zx81_graphics_size
+zx81_graphics_inverse: defs zx81_graphics_size
+
 ansi_param_count: db 0
 ansi_private:     db 0
 ansi_params:      defs ansi_max_params
@@ -643,153 +715,3 @@ ansi_app_cursor: db 0
 cursor_visible:  db 1
 ansi_autowrap:   db 1
 ansi_newline_mode: db 1
-
-; CP437 shading, box drawing and blocks (bytes B0 through DF).
-; Single and double rules share a one-pixel stroke at ZX81 resolution.
-graphics40:
-        db &a8,&00,&a8,&00,&a8,&00,&a8,&00 ; B0 light shade
-        db &a8,&54,&a8,&54,&a8,&54,&a8,&54 ; B1 medium shade
-        db &fc,&54,&fc,&54,&fc,&54,&fc,&54 ; B2 dark shade
-        db &20,&20,&20,&20,&20,&20,&20,&20 ; B3 box drawings light vertical
-        db &20,&20,&20,&e0,&20,&20,&20,&20 ; B4 box drawings light vertical and left
-        db &20,&20,&20,&e0,&20,&20,&20,&20 ; B5 box drawings vertical single and left double
-        db &20,&20,&20,&e0,&20,&20,&20,&20 ; B6 box drawings vertical double and left single
-        db &00,&00,&00,&e0,&20,&20,&20,&20 ; B7 box drawings down double and left single
-        db &00,&00,&00,&e0,&20,&20,&20,&20 ; B8 box drawings down single and left double
-        db &20,&20,&20,&e0,&20,&20,&20,&20 ; B9 box drawings double vertical and left
-        db &20,&20,&20,&20,&20,&20,&20,&20 ; BA box drawings double vertical
-        db &00,&00,&00,&e0,&20,&20,&20,&20 ; BB box drawings double down and left
-        db &20,&20,&20,&e0,&00,&00,&00,&00 ; BC box drawings double up and left
-        db &20,&20,&20,&e0,&00,&00,&00,&00 ; BD box drawings up double and left single
-        db &20,&20,&20,&e0,&00,&00,&00,&00 ; BE box drawings up single and left double
-        db &00,&00,&00,&e0,&20,&20,&20,&20 ; BF box drawings light down and left
-        db &20,&20,&20,&3c,&00,&00,&00,&00 ; C0 box drawings light up and right
-        db &20,&20,&20,&fc,&00,&00,&00,&00 ; C1 box drawings light up and horizontal
-        db &00,&00,&00,&fc,&20,&20,&20,&20 ; C2 box drawings light down and horizontal
-        db &20,&20,&20,&3c,&20,&20,&20,&20 ; C3 box drawings light vertical and right
-        db &00,&00,&00,&fc,&00,&00,&00,&00 ; C4 box drawings light horizontal
-        db &20,&20,&20,&fc,&20,&20,&20,&20 ; C5 box drawings light vertical and horizontal
-        db &20,&20,&20,&3c,&20,&20,&20,&20 ; C6 box drawings vertical single and right double
-        db &20,&20,&20,&3c,&20,&20,&20,&20 ; C7 box drawings vertical double and right single
-        db &20,&20,&20,&3c,&00,&00,&00,&00 ; C8 box drawings double up and right
-        db &00,&00,&00,&3c,&20,&20,&20,&20 ; C9 box drawings double down and right
-        db &20,&20,&20,&fc,&00,&00,&00,&00 ; CA box drawings double up and horizontal
-        db &00,&00,&00,&fc,&20,&20,&20,&20 ; CB box drawings double down and horizontal
-        db &20,&20,&20,&3c,&20,&20,&20,&20 ; CC box drawings double vertical and right
-        db &00,&00,&00,&fc,&00,&00,&00,&00 ; CD box drawings double horizontal
-        db &20,&20,&20,&fc,&20,&20,&20,&20 ; CE box drawings double vertical and horizontal
-        db &20,&20,&20,&fc,&00,&00,&00,&00 ; CF box drawings up single and horizontal double
-        db &20,&20,&20,&fc,&00,&00,&00,&00 ; D0 box drawings up double and horizontal single
-        db &00,&00,&00,&fc,&20,&20,&20,&20 ; D1 box drawings down single and horizontal double
-        db &00,&00,&00,&fc,&20,&20,&20,&20 ; D2 box drawings down double and horizontal single
-        db &20,&20,&20,&3c,&00,&00,&00,&00 ; D3 box drawings up double and right single
-        db &20,&20,&20,&3c,&00,&00,&00,&00 ; D4 box drawings up single and right double
-        db &00,&00,&00,&3c,&20,&20,&20,&20 ; D5 box drawings down single and right double
-        db &00,&00,&00,&3c,&20,&20,&20,&20 ; D6 box drawings down double and right single
-        db &20,&20,&20,&fc,&20,&20,&20,&20 ; D7 box drawings vertical double and horizontal single
-        db &20,&20,&20,&fc,&20,&20,&20,&20 ; D8 box drawings vertical single and horizontal double
-        db &20,&20,&20,&e0,&00,&00,&00,&00 ; D9 box drawings light up and left
-        db &00,&00,&00,&3c,&20,&20,&20,&20 ; DA box drawings light down and right
-        db &fc,&fc,&fc,&fc,&fc,&fc,&fc,&fc ; DB full block
-        db &00,&00,&00,&00,&fc,&fc,&fc,&fc ; DC lower half block
-        db &e0,&e0,&e0,&e0,&e0,&e0,&e0,&e0 ; DD left half block
-        db &1c,&1c,&1c,&1c,&1c,&1c,&1c,&1c ; DE right half block
-        db &fc,&fc,&fc,&fc,&00,&00,&00,&00 ; DF upper half block
-graphics64:
-        db &a0,&00,&a0,&00,&a0,&00,&a0,&00 ; B0 light shade
-        db &a0,&50,&a0,&50,&a0,&50,&a0,&50 ; B1 medium shade
-        db &f0,&50,&f0,&50,&f0,&50,&f0,&50 ; B2 dark shade
-        db &40,&40,&40,&40,&40,&40,&40,&40 ; B3 box drawings light vertical
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B4 box drawings light vertical and left
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B5 box drawings vertical single and left double
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B6 box drawings vertical double and left single
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; B7 box drawings down double and left single
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; B8 box drawings down single and left double
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B9 box drawings double vertical and left
-        db &40,&40,&40,&40,&40,&40,&40,&40 ; BA box drawings double vertical
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; BB box drawings double down and left
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; BC box drawings double up and left
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; BD box drawings up double and left single
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; BE box drawings up single and left double
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; BF box drawings light down and left
-        db &40,&40,&40,&70,&00,&00,&00,&00 ; C0 box drawings light up and right
-        db &40,&40,&40,&f0,&00,&00,&00,&00 ; C1 box drawings light up and horizontal
-        db &00,&00,&00,&f0,&40,&40,&40,&40 ; C2 box drawings light down and horizontal
-        db &40,&40,&40,&70,&40,&40,&40,&40 ; C3 box drawings light vertical and right
-        db &00,&00,&00,&f0,&00,&00,&00,&00 ; C4 box drawings light horizontal
-        db &40,&40,&40,&f0,&40,&40,&40,&40 ; C5 box drawings light vertical and horizontal
-        db &40,&40,&40,&70,&40,&40,&40,&40 ; C6 box drawings vertical single and right double
-        db &40,&40,&40,&70,&40,&40,&40,&40 ; C7 box drawings vertical double and right single
-        db &40,&40,&40,&70,&00,&00,&00,&00 ; C8 box drawings double up and right
-        db &00,&00,&00,&70,&40,&40,&40,&40 ; C9 box drawings double down and right
-        db &40,&40,&40,&f0,&00,&00,&00,&00 ; CA box drawings double up and horizontal
-        db &00,&00,&00,&f0,&40,&40,&40,&40 ; CB box drawings double down and horizontal
-        db &40,&40,&40,&70,&40,&40,&40,&40 ; CC box drawings double vertical and right
-        db &00,&00,&00,&f0,&00,&00,&00,&00 ; CD box drawings double horizontal
-        db &40,&40,&40,&f0,&40,&40,&40,&40 ; CE box drawings double vertical and horizontal
-        db &40,&40,&40,&f0,&00,&00,&00,&00 ; CF box drawings up single and horizontal double
-        db &40,&40,&40,&f0,&00,&00,&00,&00 ; D0 box drawings up double and horizontal single
-        db &00,&00,&00,&f0,&40,&40,&40,&40 ; D1 box drawings down single and horizontal double
-        db &00,&00,&00,&f0,&40,&40,&40,&40 ; D2 box drawings down double and horizontal single
-        db &40,&40,&40,&70,&00,&00,&00,&00 ; D3 box drawings up double and right single
-        db &40,&40,&40,&70,&00,&00,&00,&00 ; D4 box drawings up single and right double
-        db &00,&00,&00,&70,&40,&40,&40,&40 ; D5 box drawings down single and right double
-        db &00,&00,&00,&70,&40,&40,&40,&40 ; D6 box drawings down double and right single
-        db &40,&40,&40,&f0,&40,&40,&40,&40 ; D7 box drawings vertical double and horizontal single
-        db &40,&40,&40,&f0,&40,&40,&40,&40 ; D8 box drawings vertical single and horizontal double
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; D9 box drawings light up and left
-        db &00,&00,&00,&70,&40,&40,&40,&40 ; DA box drawings light down and right
-        db &f0,&f0,&f0,&f0,&f0,&f0,&f0,&f0 ; DB full block
-        db &00,&00,&00,&00,&f0,&f0,&f0,&f0 ; DC lower half block
-        db &c0,&c0,&c0,&c0,&c0,&c0,&c0,&c0 ; DD left half block
-        db &30,&30,&30,&30,&30,&30,&30,&30 ; DE right half block
-        db &f0,&f0,&f0,&f0,&00,&00,&00,&00 ; DF upper half block
-graphics80:
-        db &a0,&00,&a0,&00,&a0,&00,&a0,&00 ; B0 light shade
-        db &a0,&40,&a0,&40,&a0,&40,&a0,&40 ; B1 medium shade
-        db &e0,&40,&e0,&40,&e0,&40,&e0,&40 ; B2 dark shade
-        db &40,&40,&40,&40,&40,&40,&40,&40 ; B3 box drawings light vertical
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B4 box drawings light vertical and left
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B5 box drawings vertical single and left double
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B6 box drawings vertical double and left single
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; B7 box drawings down double and left single
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; B8 box drawings down single and left double
-        db &40,&40,&40,&c0,&40,&40,&40,&40 ; B9 box drawings double vertical and left
-        db &40,&40,&40,&40,&40,&40,&40,&40 ; BA box drawings double vertical
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; BB box drawings double down and left
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; BC box drawings double up and left
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; BD box drawings up double and left single
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; BE box drawings up single and left double
-        db &00,&00,&00,&c0,&40,&40,&40,&40 ; BF box drawings light down and left
-        db &40,&40,&40,&60,&00,&00,&00,&00 ; C0 box drawings light up and right
-        db &40,&40,&40,&e0,&00,&00,&00,&00 ; C1 box drawings light up and horizontal
-        db &00,&00,&00,&e0,&40,&40,&40,&40 ; C2 box drawings light down and horizontal
-        db &40,&40,&40,&60,&40,&40,&40,&40 ; C3 box drawings light vertical and right
-        db &00,&00,&00,&e0,&00,&00,&00,&00 ; C4 box drawings light horizontal
-        db &40,&40,&40,&e0,&40,&40,&40,&40 ; C5 box drawings light vertical and horizontal
-        db &40,&40,&40,&60,&40,&40,&40,&40 ; C6 box drawings vertical single and right double
-        db &40,&40,&40,&60,&40,&40,&40,&40 ; C7 box drawings vertical double and right single
-        db &40,&40,&40,&60,&00,&00,&00,&00 ; C8 box drawings double up and right
-        db &00,&00,&00,&60,&40,&40,&40,&40 ; C9 box drawings double down and right
-        db &40,&40,&40,&e0,&00,&00,&00,&00 ; CA box drawings double up and horizontal
-        db &00,&00,&00,&e0,&40,&40,&40,&40 ; CB box drawings double down and horizontal
-        db &40,&40,&40,&60,&40,&40,&40,&40 ; CC box drawings double vertical and right
-        db &00,&00,&00,&e0,&00,&00,&00,&00 ; CD box drawings double horizontal
-        db &40,&40,&40,&e0,&40,&40,&40,&40 ; CE box drawings double vertical and horizontal
-        db &40,&40,&40,&e0,&00,&00,&00,&00 ; CF box drawings up single and horizontal double
-        db &40,&40,&40,&e0,&00,&00,&00,&00 ; D0 box drawings up double and horizontal single
-        db &00,&00,&00,&e0,&40,&40,&40,&40 ; D1 box drawings down single and horizontal double
-        db &00,&00,&00,&e0,&40,&40,&40,&40 ; D2 box drawings down double and horizontal single
-        db &40,&40,&40,&60,&00,&00,&00,&00 ; D3 box drawings up double and right single
-        db &40,&40,&40,&60,&00,&00,&00,&00 ; D4 box drawings up single and right double
-        db &00,&00,&00,&60,&40,&40,&40,&40 ; D5 box drawings down single and right double
-        db &00,&00,&00,&60,&40,&40,&40,&40 ; D6 box drawings down double and right single
-        db &40,&40,&40,&e0,&40,&40,&40,&40 ; D7 box drawings vertical double and horizontal single
-        db &40,&40,&40,&e0,&40,&40,&40,&40 ; D8 box drawings vertical single and horizontal double
-        db &40,&40,&40,&c0,&00,&00,&00,&00 ; D9 box drawings light up and left
-        db &00,&00,&00,&60,&40,&40,&40,&40 ; DA box drawings light down and right
-        db &e0,&e0,&e0,&e0,&e0,&e0,&e0,&e0 ; DB full block
-        db &00,&00,&00,&00,&e0,&e0,&e0,&e0 ; DC lower half block
-        db &80,&80,&80,&80,&80,&80,&80,&80 ; DD left half block
-        db &60,&60,&60,&60,&60,&60,&60,&60 ; DE right half block
-        db &e0,&e0,&e0,&e0,&00,&00,&00,&00 ; DF upper half block

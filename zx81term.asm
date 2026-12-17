@@ -116,6 +116,7 @@ frame_rate_ready:
         ld (key_frame),a
         ld a,40
         ld (width),a
+        call prepare_zx81_graphics
         call ansi_init
         call normal_video
         call clear_screen
@@ -249,6 +250,7 @@ set_width:
         ld (width),a
         call flow_pause
         jp c,active_failed
+        call prepare_zx81_graphics
         call draw_status_bars
         jr clear_terminal_text
 clear_key:
