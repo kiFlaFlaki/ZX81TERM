@@ -160,7 +160,15 @@ toggle_flag:
 
 change_width:
         ld a,(width)
-        xor 104
+        cp 40
+        ld a,64
+        jr z,set_width
+        ld a,(width)
+        cp 64
+        ld a,80
+        jr z,set_width
+        ld a,40
+set_width:
         ld (width),a
 clear_key:
         call clear_screen
@@ -671,6 +679,9 @@ show_mode:
         cp 40
         jr z,print_string
         ld hl,heading64
+        cp 64
+        jr z,print_string
+        ld hl,heading80
 print_string:
         ld a,(hl)
         or a
@@ -709,13 +720,22 @@ cell_address:
         ld c,a
         ld a,(width)
         cp 40
+        jr z,pixel40
+        cp 64
         ld a,c
-        jr nz,pixel64
+        jr z,pixel64
+        add a,a
+        add a,c
+        ld d,&e0
+        jr pixel_margin
+pixel40:
+        ld a,c
         add a,a
         add a,c
         add a,a
-        add a,8
         ld d,&fc
+pixel_margin:
+        add a,8
         jr pixel_ready
 pixel64:
         add a,a
@@ -1013,6 +1033,7 @@ intro_notes:    db 5
                 db 0
 heading40:      db "ZX81TERM 40 COL",13,10,0
 heading64:      db "ZX81TERM 64 COL",13,10,0
+heading80:      db "ZX81TERM 80 COL",13,10,0
 speed_menu:     db "ZX81TERM - SELECT SERIAL SPEED",13,10,13,10
                 db "1  1200",13,10
                 db "2  2400",13,10

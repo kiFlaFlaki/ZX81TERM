@@ -1,6 +1,6 @@
 # ZX81TERM
 
-ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens with a **40-column by 24-row** display. You can switch to **64 columns by 24 rows** at any time. Both bitmap fonts cover printable ASCII from space through `~`, with separate uppercase and lowercase glyphs.
+ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens in **40 columns** and also supports **64 and 80 columns**. All three modes display 24 rows of printable ASCII, including uppercase and lowercase letters. The 80-column mode packs three-pixel glyphs side by side for denser text.
 
 ## Load and connect
 
@@ -11,7 +11,7 @@ ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi mod
 5. With the modem in command mode and set to the selected speed, 8 data bits, no parity, and 1 stop bit, type `AT` and press **ENTER**. The modem should reply `OK`. The program uses TX, RX and ground without hardware flow control. Match the baud and flow control settings on your modified ZiModem firmware. On breakout variants with a TTL-only connector, use an RS-232 level adapter.
 6. For a Telnet BBS, replace the name and port in `ATDT"bbs.example.org:23"` and press **ENTER**. Use **SHIFT+P** for the quotes and **SHIFT+Z** for the colon. To get back to ZiModem command mode during a stream, pause, type `+++`, then pause again. Use **SHIFT+K** for the plus sign.
 
-The block cursor shows where text will appear in both widths. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs. It suppresses common ANSI CSI and OSC sequences, so choose a plain ASCII mode on BBSes that offer one.
+The block cursor shows where text will appear in every width. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs. It suppresses common ANSI CSI and OSC sequences, so choose a plain ASCII mode on BBSes that offer one.
 
 ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It drains incoming data in groups of up to 16 bytes to reduce ZXpand command and screen redraw overhead during bursts.
 
@@ -19,7 +19,7 @@ Hold **Shift+Enter** for about half a second to reopen the baud menu. The termin
 
 ## Sound
 
-The baud menu opens with a four-note melody on the ZXpand AY sound output. An incoming ASCII BEL (byte 7) plays a short tone in either column mode. You can use the keyboard and receive serial text during playback. A bell takes priority over the intro, and leaving ZX81TERM silences its sound channel.
+The baud menu opens with a four-note melody on the ZXpand AY sound output. An incoming ASCII BEL (byte 7) plays a short tone in every column mode. You can use the keyboard and receive serial text during playback. A bell takes priority over the intro, and leaving ZX81TERM silences its sound channel.
 
 Each keystroke sent to the modem makes a short, decaying AY tone with a Spectrum-like pitch. The decay takes about 10 ms at a 1.625 MHz AY clock. The startup melody and modem bell take priority over the click.
 
@@ -27,7 +27,7 @@ Each keystroke sent to the modem makes a short, decaying AY tone with a Spectrum
 
 | Key | Action |
 | --- | --- |
-| **SHIFT+ENTER**, tap | Switch between 40 and 64 columns and clear the screen |
+| **SHIFT+ENTER**, tap | Cycle through 40, 64, and 80 columns and clear the screen |
 | **SHIFT+ENTER**, hold | Reopen the baud-rate selection menu |
 | **SHIFT+A** | Toggle keyboard input between uppercase and lowercase |
 | **SHIFT+1** | Send `!` |
@@ -64,7 +64,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered keyboard bounce, a 255-byte receive burst containing valid repeated characters, the intro, BEL and muting, the four startup baud selections, reopening the menu and restoring a scrolled screen, both bitmap modes, editing and scrolling, and the serial timeout and RAM checks. AY audio, sustained reception and the intermittent repeating-character issue have yet to be checked with this build on hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered keyboard bounce, a 255-byte receive burst containing valid repeated characters, the intro, BEL and muting, the four startup baud selections, reopening the menu and restoring a scrolled screen, all three bitmap modes, editing and scrolling, and the serial timeout and RAM checks. The legibility of the 80-column display, AY audio, sustained reception, and the intermittent repeating-character issue have yet to be checked with this build on hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
