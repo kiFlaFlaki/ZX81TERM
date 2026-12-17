@@ -21,7 +21,7 @@ rx_pause_at equ 48
 rx_resume_at equ 8
 rx_queue_size equ 1024
 rx_queue_pause_at equ 64
-modem_wait_seconds equ 6
+modem_wait_seconds equ 20
 response_limit equ 13
 rom_fast    equ &02e7
 rom_slow    equ &0f2b
