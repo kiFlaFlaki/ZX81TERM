@@ -62,9 +62,21 @@ entry:                          ; 16514
         ld (last_key),a
         ld (key_candidate),a
         ld (escape_state),a
-        ld (width_pending),a
+        ld (shortcut_pending),a
         ld (baud_factor),a
         ld (sound_active),a
+        ld (connected),a
+        ld (response_len),a
+        ld (status_dirty),a
+        call reset_connection_time
+        ld bc,&fffe
+        in a,(c)
+        and &40
+        ld a,50
+        jr nz,frame_rate_ready
+        ld a,60
+frame_rate_ready:
+        ld (frames_per_second),a
         ld a,(rom_frames)
         inc a
         ld (key_frame),a
@@ -75,16 +87,20 @@ entry:                          ; 16514
         ld ix,raster
         call baud_menu
         jp c,exit_terminal
-        call show_mode
+        call draw_status_bars
         call toggle_cursor
 apply_baud:
         xor a
         ld (escape_state),a
+        ld (response_len),a
+        call mark_disconnected
         ld a,(baud_factor)
         call serial_init
         jp c,active_failed
+        call refresh_baud_status
 main_loop:
         call sound_tick
+        call update_status
         call serial_count
         jp c,active_failed
         or a
@@ -106,7 +122,7 @@ receive_batch:
 poll_keyboard:
         call keyboard
         or a
-        jp z,check_width_hold
+        jp z,check_shortcut_hold
         cp &80
         jr nc,local_key
         push af
@@ -137,11 +153,11 @@ local_key:
         cp &80
         jr z,change_case
         cp &81
-        jr z,start_width_hold
+        jr z,start_shortcut_hold
         cp &82
         jr z,change_echo
         cp &83
-        jr z,clear_key
+        jr z,start_shortcut_hold
 exit_terminal:
         call stop_display
         ld bc,0
@@ -172,32 +188,41 @@ set_width:
         ld (width),a
 clear_key:
         call clear_screen
-        call show_mode
+        call draw_status_bars
         call toggle_cursor
         jp main_loop
 
-start_width_hold:
+start_shortcut_hold:
+        ld (shortcut_pending),a
         ld a,(rom_frames)
-        ld (width_pressed),a
-        ld a,1
-        ld (width_pending),a
+        ld (shortcut_pressed),a
         jp main_loop
 
-check_width_hold:
-        ld a,(width_pending)
+check_shortcut_hold:
+        ld a,(shortcut_pending)
         or a
         jp z,main_loop
+        cp &81
+        ld b,31                  ; Enter's one-based matrix position
+        jr z,check_shortcut_key
+        ld b,22                  ; 9's one-based matrix position
+check_shortcut_key:
         ld a,(last_key)
-        cp 31                   ; Enter's one-based matrix position
-        jr nz,end_width_hold
+        cp b
+        jr nz,tap_shortcut
         ld a,(rom_frames)
         ld b,a
-        ld a,(width_pressed)
+        ld a,(shortcut_pressed)
         sub b
         cp 30                   ; about half a second on either TV standard
         jp c,main_loop
+        ld a,(shortcut_pending)
+        ld b,a
         xor a
-        ld (width_pending),a
+        ld (shortcut_pending),a
+        ld a,b
+        cp &83
+        jr z,open_help
         ld a,(baud_factor)
         push af
         call baud_menu
@@ -210,14 +235,30 @@ check_width_hold:
 exit_baud_menu:
         pop af
         jp exit_terminal
-end_width_hold:
+tap_shortcut:
+        ld a,(shortcut_pending)
+        ld b,a
         xor a
-        ld (width_pending),a
-        jr change_width
+        ld (shortcut_pending),a
+        ld a,b
+        cp &81
+        jp z,change_width
+        jp clear_key
+open_help:
+        ld hl,help_text
+        ld a,1
+        call text_overlay
+        jp c,exit_terminal
+        jp main_loop
 
 ; The menu borrows the mirror bitmap. Keep the primary bitmap and its
 ; cursor state intact, then rebuild the mirror before returning.
 baud_menu:
+        ld hl,speed_menu
+        xor a
+text_overlay:
+        ld (help_open),a
+        ld (overlay_text),hl
         ld hl,(raster_base+1)
         push hl
         ld hl,(row_bitmap)
@@ -235,18 +276,24 @@ baud_menu:
         ld (row_bitmap),hl
         ld hl,0
         ld (column),hl
-        ld hl,speed_menu
+        ld hl,(overlay_text)
         call print_string
         ld a,(baud_factor)
         or a
         call z,sound_intro       ; first menu only
 select_baud:
         call sound_tick
+        call connection_clock
         call keyboard
         cp &84
         jr z,cancel_baud
         cp 13
-        jr z,keep_baud
+        jr z,overlay_enter
+        ld b,a
+        ld a,(help_open)
+        or a
+        jr nz,select_baud
+        ld a,b
         sub 49
         cp 4
         jr nc,select_baud
@@ -265,6 +312,11 @@ keep_baud:
         jr nz,restore_baud_screen
         inc a                    ; initial Enter selects 1200
         jr set_baud_factor
+overlay_enter:
+        ld a,(help_open)
+        or a
+        jr nz,restore_baud_screen
+        jr keep_baud
 cancel_baud:
         scf
 restore_baud_screen:
@@ -506,10 +558,14 @@ rx_text:
         cp 7
         jp z,sound_bell
         cp 27
-        jr nz,display_char
+        jr nz,track_received_text
 rx_start_esc:
         ld a,1
         jr rx_state
+track_received_text:
+        push af
+        call track_modem_response
+        pop af
 
 display_char:
         cp 13
@@ -559,6 +615,11 @@ erase_previous:
 previous_wrapped_row:
         ld hl,(row_bitmap)
         ld a,(raster_base+2)
+        inc a
+        cp &98
+        jr nz,first_body_ready
+        ld a,&80
+first_body_ready:
         cp h
         ret z
         call row_wrap_flag
@@ -596,32 +657,67 @@ newline:
         xor a
         ld (column),a
         ld hl,(row_bitmap)
-        inc h
-        ld a,h
-        cp &98
-        jr nz,row_in_range
-        ld h,&80
-row_in_range:
+        call next_bitmap_page
         ld (row_bitmap),hl
         ld a,h
         cp &98
         call c,reset_wrap_flag   ; only the primary terminal tracks wraps
         ld hl,(row_bitmap)
+        ld a,h
+        cp &98
         ld a,(rows_used)
-        cp 23
+        jr nc,count_rows        ; overlays fit in their separate bitmap
+        cp 21                   ; 22 rows between the two status lines
         jr z,scroll
+count_rows:
         inc a
         ld (rows_used),a
         ret
 scroll:
+        ; Move the status strips as the ring advances. The old bottom
+        ; strip becomes the new blank text row, and the old top is reused
+        ; for the bottom strip. The raster still reads one contiguous span.
+        ld hl,(raster_base+1)
+        push hl
+        call next_bitmap_page
+        push hl
+        ex de,hl
+        ld hl,(raster_base+1)
+        call copy_status_row
+        pop hl
+        pop de
+        push hl
+        ld hl,(row_bitmap)
+        call copy_status_row
+        ld hl,(row_bitmap)
         call clear_row
+        pop hl
+        ld (raster_base+1),hl
+        ret
+
+next_bitmap_page:
         inc h
         ld a,h
         cp &98
-        jr nz,scroll_in_range
+        ret nz
         ld h,&80
-scroll_in_range:
-        ld (raster_base+1),hl
+        ret
+
+copy_status_row:
+        push hl
+        push de
+        ld bc,256
+        ldir
+        pop de
+        pop hl
+        ld a,h
+        add a,&18
+        ld h,a
+        ld a,d
+        add a,&18
+        ld d,a
+        ld bc,256
+        ldir
         ret
 
 reset_wrap_flag:
@@ -641,21 +737,25 @@ row_wrap_flag:
 
 ; HL is a page-aligned address. Preserve it across clearing both copies.
 clear_row:
+        xor a
+fill_row:
         push hl
-        call clear_page
+        call fill_page
         pop hl
         push hl
+        ld b,a
         ld a,h
         add a,&18
         ld h,a
-        call clear_page
+        ld a,b
+        call fill_page
         pop hl
         ret
-clear_page:
+fill_page:
         ld d,h
         ld e,1
         ld bc,255
-        ld (hl),0
+        ld (hl),a
         ldir
         ret
 
@@ -667,21 +767,13 @@ clear_screen:
         ldir
         ld hl,bitmap
         ld (raster_base+1),hl
+        inc h
         ld (row_bitmap),hl
         xor a
         ld (column),a
         ld (rows_used),a
         jr reset_wrap_flag
 
-show_mode:
-        ld hl,heading40
-        ld a,(width)
-        cp 40
-        jr z,print_string
-        ld hl,heading64
-        cp 64
-        jr z,print_string
-        ld hl,heading80
 print_string:
         ld a,(hl)
         or a
@@ -776,8 +868,11 @@ glyph_row:
         ld a,(pixel_shift)
         ld b,a
         ld c,0
-        or a
         ld a,(hl)
+glyph_inverse:
+        xor 0                    ; patched to &fc while drawing the bars
+        inc b
+        dec b
         jr z,pixels_ready
 shift_glyph:
         srl a
@@ -859,6 +954,262 @@ write_mirror:
         sub &18
         ld h,a
         ret
+
+; The status strips always use the readable 40-column font.
+status_begin:
+        ld hl,(width)
+        ld (status_saved_width),hl
+        ld hl,(row_bitmap)
+        ld (status_saved_row),hl
+        ld hl,40
+        ld (width),hl
+        ld a,&fc
+        ld (glyph_inverse+1),a
+        ret
+status_end:
+        xor a
+        ld (glyph_inverse+1),a
+        ld hl,(status_saved_width)
+        ld (width),hl
+        ld hl,(status_saved_row)
+        ld (row_bitmap),hl
+        ret
+
+draw_status_bars:
+        call status_begin
+        ld hl,(raster_base+1)
+        ld (row_bitmap),hl
+        ld a,&ff
+        call fill_row
+        ld hl,status_title
+        call print_string
+        call draw_top_baud
+        call select_bottom_status
+        ld hl,(row_bitmap)
+        ld a,&ff
+        call fill_row
+        xor a
+        ld (column),a
+        ld a,(status_saved_width)
+        ld hl,status_mode40
+        cp 40
+        jr z,draw_status_width
+        ld hl,status_mode64
+        cp 64
+        jr z,draw_status_width
+        ld hl,status_mode80
+draw_status_width:
+        call print_string
+        ld a,33
+        ld (column),a
+        ld hl,status_help
+        call print_string
+        call draw_connection
+        call draw_elapsed
+        xor a
+        ld (status_dirty),a
+        jp status_end
+
+refresh_baud_status:
+        call status_begin
+        ld hl,(raster_base+1)
+        ld (row_bitmap),hl
+        call draw_top_baud
+        jp status_end
+draw_top_baud:
+        ld a,31
+        ld (column),a
+        ld hl,status_bauds
+        ld de,10
+        ld a,(baud_factor)
+baud_text_index:
+        srl a
+        jp c,print_string
+        add hl,de
+        jr baud_text_index
+
+select_bottom_status:
+        ld hl,(raster_base+1)
+        dec h
+        bit 7,h
+        jr nz,bottom_status_ready
+        ld h,&97
+bottom_status_ready:
+        ld (row_bitmap),hl
+        ret
+draw_connection:
+        ld a,10
+        ld (column),a
+        ld a,(connected)
+        or a
+        ld hl,status_disconnected
+        jp z,print_string
+        ld hl,status_connected
+        jp print_string
+draw_elapsed:
+        ld a,24
+        ld (column),a
+        ld hl,connection_time
+        jp print_string
+
+update_status:
+        call connection_clock
+        ld a,(status_dirty)
+        or a
+        ret z
+        call status_begin
+        call select_bottom_status
+        ld a,(status_dirty)
+        bit 1,a
+        call nz,draw_connection
+        call draw_elapsed
+        xor a
+        ld (status_dirty),a
+        jp status_end
+
+; Match textual Hayes result lines arriving from the modem. Require
+; the complete word, so the Wi-Fi banner "CONNECTED TO" is ignored.
+track_modem_response:
+        cp 13
+        jr z,check_modem_response
+        cp 10
+        jr z,check_modem_response
+        cp 32
+        ret c
+        ld b,a
+        ld hl,response_len
+        ld a,(hl)
+        cp 12
+        ret nc
+        inc (hl)
+        ld e,a
+        ld d,0
+        ld hl,response_text
+        add hl,de
+        ld (hl),b
+        ret
+check_modem_response:
+        ld hl,response_len
+        ld a,(hl)
+        or a
+        ret z
+        ld (hl),0
+        ld e,a
+        ld d,0
+        ld hl,response_text
+        add hl,de
+        ld (hl),0
+        ld de,result_connect
+        call match_modem_result
+        jr z,mark_connected
+        ld de,result_no_carrier
+        call match_modem_result
+        jr z,mark_disconnected
+        ld de,result_ready
+        call match_modem_result
+        ret nz
+mark_disconnected:
+        ld a,(connected)
+        or a
+        ret z
+        xor a
+        ld (connected),a
+        jr connection_dirty
+mark_connected:
+        ld a,(connected)
+        or a
+        ret nz
+        inc a
+        ld (connected),a
+        call reset_connection_time
+        ld a,(rom_frames)
+        ld hl,frames_per_second
+        sub (hl)
+        ld (connection_deadline),a
+connection_dirty:
+        ld a,3
+        ld (status_dirty),a
+        ret
+
+match_modem_result:
+        ld hl,response_text
+match_result_byte:
+        ld a,(de)
+        or a
+        jr z,result_suffix
+        cp (hl)
+        ret nz
+        inc hl
+        inc de
+        jr match_result_byte
+result_suffix:
+        ld a,(hl)
+        or a
+        ret z
+        cp 32
+        ret nz
+        inc hl
+        ld a,(hl)
+        sub 48
+        cp 10
+        jr nc,invalid_result_suffix
+        xor a
+        ret
+invalid_result_suffix:
+        ld a,1
+        or a
+        ret
+
+reset_connection_time:
+        ld hl,time_zero
+        ld de,connection_time
+        ld bc,9
+        ldir
+        ret
+
+connection_clock:
+        ld a,(connected)
+        or a
+        ret z
+        ld a,(rom_frames)
+        ld hl,connection_deadline
+        sub (hl)
+        jr z,advance_connection_clock
+        ret p
+advance_connection_clock:
+        ld a,(frames_per_second)
+        ld b,a
+        ld a,(hl)
+        sub b
+        ld (hl),a
+        ld hl,status_dirty
+        set 0,(hl)
+        ld hl,connection_time+7
+        ld b,6
+clock_digit:
+        inc (hl)
+        ld a,(hl)
+        cp 58
+        ret c
+        ld (hl),48
+        dec hl
+        dec b
+        ret z
+        ld a,b
+        cp 5
+        jr z,clock_tens
+        cp 3
+        jr nz,clock_digit
+clock_tens:
+        inc (hl)
+        ld a,(hl)
+        cp 54
+        ret c
+        ld (hl),48
+        dec hl
+        dec hl
+        dec b
+        jr clock_digit
 
 ; Use channel A with no noise. The sequence advances
 ; against the ROM's frame counter while the menu and serial loop run.
@@ -1003,9 +1354,11 @@ scanline:
 width:          db 40
 column:         db 0
 rows_used:      db 0
-width_pending:  db 0
-width_pressed:  db 0
+shortcut_pending: db 0
+shortcut_pressed: db 0
 baud_factor:    db 0
+help_open:      db 0
+overlay_text:   dw 0
 row_bitmap:     dw bitmap
 wrap_flags:     defs 24
 lowercase:      db 0
@@ -1022,6 +1375,30 @@ right_mask:     db 0
 sound_active:   db 0
 sound_deadline: db 0
 sound_next:     dw 0
+status_dirty:   db 0
+status_saved_width: dw 0
+status_saved_row: dw 0
+connected:      db 0
+frames_per_second: db 50
+connection_deadline: db 0
+connection_time: defs 9
+time_zero:      db "00:00:00",0
+response_len:   db 0
+response_text:  defs 13
+result_connect: db "CONNECT",0
+result_no_carrier: db "NO CARRIER",0
+result_ready:   db "READY.",0
+status_title:   db "ZX81TERM v1.0",0
+status_bauds:   db "1200 BAUD",0
+                db "2400 BAUD",0
+                db "4800 BAUD",0
+                db "9600 BAUD",0
+status_mode40:  db "40 COL",0
+status_mode64:  db "64 COL",0
+status_mode80:  db "80 COL",0
+status_connected: db "CONNECTED   ",0
+status_disconnected: db "DISCONNECTED",0
+status_help:    db "S9 HELP",0
 intro_notes:    db 5
                 dw 194
                 db 5
@@ -1031,9 +1408,6 @@ intro_notes:    db 5
                 db 9
                 dw 97
                 db 0
-heading40:      db "ZX81TERM 40 COL",13,10,0
-heading64:      db "ZX81TERM 64 COL",13,10,0
-heading80:      db "ZX81TERM 80 COL",13,10,0
 speed_menu:     db "ZX81TERM - SELECT SERIAL SPEED",13,10,13,10
                 db "1  1200",13,10
                 db "2  2400",13,10
@@ -1041,6 +1415,22 @@ speed_menu:     db "ZX81TERM - SELECT SERIAL SPEED",13,10,13,10
                 db "4  9600",13,10,13,10
                 db "ENTER keeps current speed",13,10
                 db "SHIFT+SPACE returns to BASIC",0
+help_text:      db "ZX81TERM HELP (S = SHIFT)",13,10,13,10
+                db "S+ENTER tap: 40 / 64 / 80 columns",13,10
+                db "S+ENTER hold: baud menu",13,10
+                db "S+9 tap: clear text; hold: help",13,10
+                db "S+A: uppercase/lowercase",13,10
+                db "S+E: local echo on/off",13,10
+                db "ENTER: send carriage return",13,10
+                db "S+0: backspace   S+Q: Escape",13,10
+                db "S+W: tab         S+SPACE: BASIC",13,10,13,10
+                db "Shifted punctuation (same order):",13,10
+                db "ZXCV  :;?/     POIU  ",34,")($",13,10
+                db "LKJ   =+-      .MNB  ,><*",13,10
+                db "SDFG  #[%_     RT    ]",92,13,10
+                db "12345 !@&",39,96,"    876   |{}",13,10
+                db "YH    ~^",13,10,13,10
+                db "ENTER returns to terminal",0
 baud_factors:   db 1,2,4,8
 ; Native ZX81 screen codes, padded to 32 bytes.
 ram_message:

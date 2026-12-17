@@ -1,6 +1,6 @@
 # ZX81TERM
 
-ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens in **40 columns** and also supports **64 and 80 columns**. All three modes display 24 rows of printable ASCII, including uppercase and lowercase letters. The 80-column mode packs three-pixel glyphs side by side for denser text.
+ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens in **40 columns** and also supports **64 and 80 columns**. All three modes have 22 scrollable rows of printable ASCII and two fixed status lines. The 80-column mode packs three-pixel glyphs side by side for denser text.
 
 ## Load and connect
 
@@ -16,6 +16,12 @@ The block cursor shows where text will appear in every width. Local echo starts 
 ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It drains incoming data in groups of up to 16 bytes to reduce ZXpand command and screen redraw overhead during bursts.
 
 Hold **Shift+Enter** for about half a second to reopen the baud menu. The terminal restores the displayed text when you leave the menu. Open the menu while the modem is idle, since ZX81TERM pauses serial reads while you choose.
+
+## Status lines and help
+
+The inverse top line shows the ZX81TERM version at the left and the selected baud rate at the far right. The inverse bottom line shows the column mode, connection state and elapsed time, and `S9 HELP` at the right. Hold **Shift+9** to open the shortcut guide and press **Enter** to return to the same screen. A quick tap of **Shift+9** clears the terminal text. Serial reads pause while help is open.
+
+Connection state tracks the modem's verbose `CONNECT`, `NO CARRIER`, and `READY.` responses. It reports the dial-up session, independently of the modem's Wi-Fi association. The timer starts at `CONNECT` and holds the last elapsed time when the session ends. If your modem uses numeric responses, send `ATV1` in command mode to enable the words ZX81TERM recognizes.
 
 ## Sound
 
@@ -33,7 +39,8 @@ Each keystroke sent to the modem makes a short, decaying AY tone with a Spectrum
 | **SHIFT+1** | Send `!` |
 | **SHIFT+3** | Send `&` |
 | **SHIFT+E** | Toggle local echo |
-| **SHIFT+9** | Clear the screen |
+| **SHIFT+9**, tap | Clear the scrolling text |
+| **SHIFT+9**, hold | Open the shortcut and punctuation guide |
 | **SHIFT+SPACE** | Return to BASIC |
 | **ENTER** | Send carriage return |
 | **SHIFT+0** | Send ASCII backspace and erase the previous displayed character on echo |
@@ -64,7 +71,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered keyboard bounce, a 255-byte receive burst containing valid repeated characters, the intro, BEL and muting, the four startup baud selections, reopening the menu and restoring a scrolled screen, all three bitmap modes, editing and scrolling, and the serial timeout and RAM checks. The legibility of the 80-column display, AY audio, sustained reception, and the intermittent repeating-character issue have yet to be checked with this build on hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered all three bitmap modes, scrolling with fixed inverse status lines, modem responses, 50 and 60 Hz timer calculation, help and baud overlays, serial bursts, keyboard editing, sound, and error handling. The status lines and help screen have yet to be checked on physical hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
