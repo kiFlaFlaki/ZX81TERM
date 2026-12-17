@@ -26,6 +26,10 @@ At 2400, 4800 and 9600 baud, ZX81TERM sends XOFF as the ZXpand receive queue fil
 3. Hold **Shift+Enter**, choose the matching terminal speed, then send `AT` and check for `OK`.
 4. For a Telnet connection, use `ATDTX"bbs.example.org:23"`. The `X` enables XON/XOFF for that stream. For a stored phonebook entry, enable its XON/XOFF option.
 
+The baud menu sets the ZXpand side of the link. Text can appear at similar speeds even when the serial rates differ, because the ZX81 still has to draw each character between video frames. If plain `AT` produces garbage at a newly selected rate, check that the modem also switched before dialing.
+
+At the higher rates, ZX81TERM checks the controller's ID if several receive batches report the same count and leading byte. If the controller fails the check twice, ZX81TERM stops with `ZXPAND RX STALLED`. Repeated text displays normally when the controller passes the check. If the expansion stays unresponsive after the error, power-cycle it before reconnecting.
+
 ## Status lines and help
 
 The inverse top line shows the ZX81TERM version at the left and the selected baud rate at the far right. The inverse bottom line shows the column mode, connection state and elapsed time, and `S9-HELP` at the right. Hold **Shift+9** to open the shortcut guide and press **Enter** to return to the same screen. A quick tap of **Shift+9** clears the terminal text. Serial reads pause while help is open.
@@ -80,7 +84,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included paced modem bursts with XON/XOFF at 2400, 4800 and 9600 baud, all three bitmap modes, 24-row scrolling, status bars, PAL/NTSC border counts, the connection timer, help and baud overlays, editing, and sound. High-speed serial stability and the revised raster have yet to be verified on physical hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included paced modem bursts with XON/XOFF at 2400, 4800 and 9600 baud, stale serial responses and legitimate repeated characters, all three bitmap modes, 24-row scrolling, status bars, PAL/NTSC border counts, the connection timer, help and baud overlays, editing, and sound. High-speed serial stability and the revised raster have yet to be verified on physical hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)

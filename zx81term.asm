@@ -28,6 +28,20 @@ ay_select   equ &cf
 ay_write    equ &0f
 ay_tone_a   equ &3e             ; tone A only, both I/O ports input
 
+        macro store_glyph_pixels
+        ld (hl),a
+        ld b,a
+        ld a,h
+        cp mirror_page
+        jr nc,!done
+        add a,ring_rows
+        ld h,a
+        ld (hl),b
+        sub ring_rows
+        ld h,a
+!done:
+        endm
+
 ; ZX81 saved system variables
         db 0
         dw 0,display_file,display_file+1,variables,0
@@ -120,6 +134,8 @@ apply_baud:
         jp c,active_failed
         call flow_resume
         jp c,active_failed
+        call capture_serial_id
+        jp c,active_failed
         call refresh_baud_status
 main_loop:
         call sound_tick
@@ -127,10 +143,11 @@ main_loop:
         jp c,active_failed
         push af
         call regulate_receive
-        jr c,send_failed
+        jp c,send_failed
         pop af
+        ld (rx_poll_count),a
         or a
-        jr z,poll_keyboard
+        jr z,receive_idle
         ld b,a
         ld a,(baud_factor)
         cp 8
@@ -156,6 +173,8 @@ read_batch:
         ld hl,rx_remaining
         dec (hl)
         jr nz,read_batch
+        call check_receive_progress
+        jp c,serial_stalled
         call toggle_cursor
         ld hl,rx_data
 receive_batch:
@@ -168,6 +187,9 @@ receive_batch:
         pop hl
         jr nz,receive_batch
         call toggle_cursor
+        jr poll_keyboard
+receive_idle:
+        ld (rx_streak),a
 poll_keyboard:
         call update_status
         call keyboard
@@ -183,7 +205,7 @@ poll_keyboard:
         ld b,a
         ld a,(local_echo)
         or a
-        jr z,main_loop
+        jp z,main_loop
         ld a,b
         push af
         call toggle_cursor
@@ -400,6 +422,10 @@ active_failed:
         call stop_display
         ld hl,serial_message
         jr native_message
+serial_stalled:
+        call stop_display
+        ld hl,stalled_message
+        jr native_message
 ram_failed:
         ld a,c
         ld (de),a
@@ -501,6 +527,67 @@ flow_resume:
         ret c
         xor a
         ld (flow_paused),a
+        ret
+
+; A frozen controller can replay a stale count and byte indefinitely.
+; Probe its independent ID command only after several matching batches.
+; Genuine repeated text still passes when the controller responds.
+capture_serial_id:
+        xor a
+        ld (rx_streak),a
+        ld (serial_id),a
+        ld a,(baud_factor)
+        cp 2
+        jr c,skip_serial_id
+        ld a,&1d
+        call serial_query
+        ret c
+        cp 5                     ; ZXpand+
+        jr z,save_serial_id
+        cp &80                   ; classic ZXpand
+        jr nz,skip_serial_id
+save_serial_id:
+        ld (serial_id),a
+skip_serial_id:
+        or a
+        ret
+
+check_receive_progress:
+        ld a,(serial_id)
+        or a
+        ret z
+        ld hl,(rx_signature)
+        ld a,(rx_poll_count)
+        ld e,a
+        ld a,(rx_data)
+        ld d,a
+        ld (rx_signature),de
+        or a
+        sbc hl,de
+        jr nz,reset_rx_streak
+        ld hl,rx_streak
+        inc (hl)
+        ld a,(hl)
+        cp 6
+        jr nc,probe_serial_id
+        or a
+        ret
+reset_rx_streak:
+        xor a
+        ld (rx_streak),a
+        ret
+probe_serial_id:
+        call reset_rx_streak
+        call verify_serial_id
+        ret nc
+verify_serial_id:
+        ld a,&1d
+        call serial_query
+        ret c
+        ld hl,serial_id
+        cp (hl)
+        ret z
+        scf
         ret
 
 ; Two matching video-frame samples confirm a press or release.
@@ -909,10 +996,10 @@ mask_shift:
 mask_ready:
         ld a,d
         cpl
-        ld (left_mask),a
+        ld (glyph_left_mask+1),a
         ld a,e
         cpl
-        ld (right_mask),a
+        ld (glyph_right_mask+1),a
         srl c
         srl c
         srl c
@@ -922,39 +1009,46 @@ mask_ready:
         ret
 
 draw_glyph:
+        ld a,(pixel_shift)
+        rrca
+        ld b,a
+        and 3
+        add a,glyph_shifts/256
+        ld (glyph_shift_page+1),a
+        ld a,b
+        and &80
+        ld (glyph_shift_half+1),a
         ld a,8
 glyph_row:
         push af
-        ld a,(pixel_shift)
-        ld b,a
-        ld c,0
         ld a,(hl)
 glyph_inverse:
         xor 0                    ; patched to &fc while drawing the bars
-        inc b
-        dec b
-        jr z,pixels_ready
-shift_glyph:
-        srl a
-        rr c
-        djnz shift_glyph
-pixels_ready:
+        rrca                     ; six left-aligned bits become a word index
+glyph_shift_half:
+        or 0
         push hl
+        ld l,a
+glyph_shift_page:
+        ld h,0
+        ld c,(hl)
+        inc l
+        ld a,(hl)
         ex de,hl
         ld b,a
-        ld a,(left_mask)
+glyph_left_mask:
+        ld a,0
         and (hl)
         or b
-        ld (hl),a
-        call write_mirror
-        ld a,(right_mask)
+        store_glyph_pixels
+glyph_right_mask:
+        ld a,0
         cp &ff
         jr z,next_scanline
         inc hl
         and (hl)
         or c
-        ld (hl),a
-        call write_mirror
+        store_glyph_pixels
         dec hl
 next_scanline:
         ld bc,32
@@ -982,12 +1076,12 @@ cursor_column:
         ld a,8
 cursor_row:
         push af
-        ld a,(left_mask)
+        ld a,(glyph_left_mask+1)
         cpl
         xor (hl)
         ld (hl),a
         call write_mirror
-        ld a,(right_mask)
+        ld a,(glyph_right_mask+1)
         cpl
         jr z,cursor_next_row
         inc hl
@@ -1552,10 +1646,12 @@ rx_remaining:   db 0
 rx_draw_count:  db 0
 rx_data:        defs rx_batch
 flow_paused:    db 0
+serial_id:      db 0
+rx_poll_count:  db 0
+rx_signature:   dw 0
+rx_streak:      db 0
 escape_state:   db 0
 pixel_shift:    db 0
-left_mask:      db 0
-right_mask:     db 0
 sound_active:   db 0
 sound_deadline: db 0
 sound_next:     dw 0
@@ -1626,6 +1722,18 @@ ram_message:
 serial_message:
         db 63,61,53,38,51,41,0,56,42,55,46,38,49,0,57,46,50,42,52,58,57
         defs 11
+stalled_message:
+        db 63,61,53,38,51,41,0,55,61,0,56,57,38,49,49,42,41
+        defs 15
+
+        align 256
+glyph_shifts:
+        ; 64 possible six-bit glyph rows, pre-shifted for each pixel offset.
+        let shift_entry=0
+        repeat 512
+        dw (shift_entry & 63)*1024 >> (shift_entry/64)
+        let shift_entry=shift_entry+1
+        rend
 
         read "fonts.inc"
         db &76
