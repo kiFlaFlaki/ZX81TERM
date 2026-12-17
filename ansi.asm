@@ -480,7 +480,8 @@ ansi_fill_current_row:
         call reset_wrap_flag
         jp service_display_receive
 
-; Monochrome rendition. Dark backgrounds and reverse video select polarity.
+; Map the ANSI dark background to the terminal's default paper.
+; Light backgrounds and reverse video select the opposite polarity.
 ; Extended colours are consumed as a group so their numbers cannot be SGRs.
 ansi_sgr:
         ld a,(ansi_param_count)
@@ -513,21 +514,20 @@ ansi_sgr_background:
         cp 40
         jr c,ansi_sgr_restore
         cp 47
-        jr c,ansi_sgr_dark
-        cp 48
-        jr z,ansi_sgr_restore
-        cp 50
-        jr c,ansi_sgr_light
+        jr c,ansi_sgr_default_paper
+        jr z,ansi_sgr_inverse_paper
+        cp 49
+        jr z,ansi_sgr_default_paper
         cp 100
         jr c,ansi_sgr_restore
-        jr z,ansi_sgr_dark
+        jr z,ansi_sgr_default_paper
         cp 108
         jr nc,ansi_sgr_restore
-ansi_sgr_light:
-        res 1,(hl)
-        jr ansi_sgr_restore
-ansi_sgr_dark:
+ansi_sgr_inverse_paper:
         set 1,(hl)
+        jr ansi_sgr_restore
+ansi_sgr_default_paper:
+        res 1,(hl)
 ansi_sgr_restore:
         pop hl
 ansi_sgr_done:

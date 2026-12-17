@@ -23,7 +23,7 @@ Hold **Shift+Enter** for about half a second to reopen the baud menu. The termin
 
 Choose **ANSI** on a BBS that offers it. ZX81TERM handles cursor movement, positioning, saving, restoring, and reporting. It supports character, line, and screen erases, cursor visibility, automatic wrap control, and application cursor keys. The BBS can draw in the 24 text rows in any column mode. For screens laid out for 80 columns, tap **Shift+Enter** to select 80 columns before dialing.
 
-The monochrome display supports reverse video and maps basic and bright background colors to light or dark. DEC line drawing and CP437 boxes, shades, and blocks use bitmap glyphs sized for each column mode. Single and double borders use the same one-pixel strokes. Foreground colors, scrolling regions, and alternate screens are ignored.
+The monochrome display maps ANSI black backgrounds to the current screen's normal background. White and bright backgrounds use the opposite contrast, and ANSI reverse video toggles that contrast. DEC line drawing and CP437 boxes, shades, and blocks use bitmap glyphs sized for each column mode. Single and double borders use the same one-pixel strokes. Foreground colors, scrolling regions, and alternate screens are ignored.
 
 Hold **Shift+5**, **Shift+6**, **Shift+7**, or **Shift+8** to send Left, Down, Up, or Right. Tap these keys to type their usual punctuation.
 
