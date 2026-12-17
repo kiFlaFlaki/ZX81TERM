@@ -121,14 +121,7 @@ frame_rate_ready:
         ld (width),a
         call ansi_init
         call normal_video
-        call clear_screen
-        ld hl,top_bar
-        xor a
-        call fill_page
-        ld hl,bottom_bar
-        call fill_page
-        call rom_slow
-        ld ix,raster
+        call show_splash
         call baud_menu
         jp c,exit_terminal
         call draw_status_bars
@@ -413,9 +406,6 @@ text_overlay:
         ld (column),hl
         ld hl,(overlay_text)
         call print_string
-        ld a,(baud_factor)
-        or a
-        call z,sound_intro       ; first menu only
 select_baud:
         call sound_tick
         call connection_clock
@@ -2218,6 +2208,7 @@ rx_queue:
         defs rx_queue_size
 
         read "fonts.inc"
+        read "splash.asm"
         db &76
 rem_end:
 run_line:
@@ -2226,10 +2217,12 @@ run_line:
         db &f9,&d4,&c5,&0b,&1d,&22,&21,&1d,&20,&0b,&76 ; RAND USR VAL "16514"
 display_file:
         db &76
-        repeat 24
-        defs 32
+        defs 32                  ; first row is used for BASIC error messages
+        db &76
+        repeat 23                ; other rows use the ZX81's collapsed form
         db &76
         rend
 variables:
         db &80
 image_end:
+        assert image_end <= &7e80 ; reserve stack space below &8000

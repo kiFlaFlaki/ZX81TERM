@@ -6,7 +6,7 @@ ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi mod
 
 1. Copy `ZX81TERM.P` to the ZXpand SD card.
 2. Enable the ZXpand high memory mapping if it is currently off. On a classic ZXpand the command is `LLIST "M=H"`. The high-resolution display needs WRX-compatible RAM from `$8000` through `$B3FF`. The serial interface needs ZXpand firmware with the firmware-M serial commands used by the official serial example.
-3. On the ZX81, enter `LOAD "ZX81TERM"`. It should start automatically. If BASIC is still at its prompt after loading, enter `RUN 10`.
+3. On the ZX81, enter `LOAD "ZX81TERM"`. It should start automatically. If BASIC is still at its prompt after loading, enter `RUN 10`. The [startup artwork](splash.png) appears for two seconds before the baud menu.
 4. At the speed menu, press **1** for 1200, **2** for 2400, **3** for 4800, or **4** for 9600 baud. **Enter** starts at 1200 or keeps the current speed if you reopened the menu. Match the modem’s current serial speed.
 5. With the modem in command mode and set to the selected speed, 8 data bits, no parity, and 1 stop bit, type `AT` and press **ENTER**. The modem should reply `OK`. The program uses TX, RX and ground without hardware flow control. Match the baud and flow control settings on your modified ZiModem firmware. On breakout variants with a TTL-only connector, use an RS-232 level adapter.
 6. For a Telnet BBS, replace the name and port in `ATDT"bbs.example.org:23"` and press **ENTER**. Use **SHIFT+P** for the quotes and **SHIFT+Z** for the colon. To get back to ZiModem command mode during a stream, pause, type `+++`, then pause again. Use **SHIFT+K** for the plus sign.
@@ -60,7 +60,7 @@ Connection state tracks the modem's verbose `CONNECT`, `NO CARRIER`, and `READY.
 
 ## Sound
 
-The baud menu opens with a four-note melody on the ZXpand AY sound output. An incoming ASCII BEL (byte 7) plays a short tone in every column mode. You can use the keyboard and receive serial text during playback. A bell takes priority over the intro, and leaving ZX81TERM silences its sound channel.
+The startup screen plays a four-note melody on the ZXpand AY sound output. An incoming ASCII BEL (byte 7) plays a short tone in every column mode. You can use the keyboard and receive serial text during the bell. Leaving ZX81TERM silences its sound channel.
 
 Each keystroke sent to the modem makes a short, decaying AY tone with a Spectrum-like pitch. The decay takes about 10 ms at a 1.625 MHz AY clock. The startup melody and modem bell take priority over the click.
 
@@ -103,7 +103,7 @@ Shifted ASCII punctuation follows the ZX81 key legends wherever the stock keyboa
 
 ## Build
 
-Use the ABASM Z80 assembler. Run this from the directory containing `zx81term.asm`, `ansi.asm`, `transfer.asm`, `xmodem.asm`, `zmodem.asm`, and `fonts.inc`.
+Use the ABASM Z80 assembler. Run this from the source directory. The splash uses `splash.zx0`, a ZX0-compressed copy of the 256×192 `splash.png` stored in 32 byte columns from top to bottom. [ZX0 license](ZX0-LICENSE.txt)
 
 ```sh
 python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
@@ -111,7 +111,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand SD and serial, and AY I/O. Both protocols were tested in both directions against lrzsz. The tests also exercised XMODEM CRC recovery, cancellation, short SD writes, existing-file protection, and ZMODEM transfers beyond 64 KiB. Physical hardware verification is pending.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand SD and serial, and AY I/O. The splash bitmap was verified pixel for pixel, with timing and menu transitions tested at 50 and 60 Hz. Both transfer protocols were tested in both directions against lrzsz, including ZMODEM transfers beyond 64 KiB. Further tests covered XMODEM CRC recovery, cancellation, short SD writes, and existing-file protection. Physical hardware verification is pending.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
