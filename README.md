@@ -13,9 +13,18 @@ ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi mod
 
 The block cursor shows where text will appear in every width. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs. It suppresses common ANSI CSI and OSC sequences, so choose a plain ASCII mode on BBSes that offer one.
 
-ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It drains incoming data in groups of up to 16 bytes to reduce ZXpand command and screen redraw overhead during bursts.
+ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It reads a batch of serial bytes before drawing them. At 9600 baud it uses smaller batches so it can check the receive queue more often.
 
 Hold **Shift+Enter** for about half a second to reopen the baud menu. The terminal restores the displayed text when you leave the menu. Open the menu while the modem is idle, since ZX81TERM pauses serial reads while you choose.
+
+## Running above 1200 baud
+
+At 2400, 4800 and 9600 baud, ZX81TERM sends XOFF as the ZXpand receive queue fills and XON once it drains. This lets the modem send at the selected baud while the ZX81 draws at its own pace. The modem must honor software flow control in both command mode and the selected BBS connection.
+
+1. While the terminal and modem are talking at the current speed, enter `ATF1` to enable XON/XOFF in ZiModem command mode.
+2. Enter `ATB9600` for 9600 baud, or substitute 2400 or 4800. The modem switches immediately.
+3. Hold **Shift+Enter**, choose the matching terminal speed, then send `AT` and check for `OK`.
+4. For a Telnet connection, use `ATDTX"bbs.example.org:23"`. The `X` enables XON/XOFF for that stream. For a stored phonebook entry, enable its XON/XOFF option.
 
 ## Status lines and help
 
@@ -71,10 +80,11 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered all three bitmap modes, 24-row scrolling without writes to either status bar or the visible text during a scroll, consistent scanline timing across all 208 lines, PAL/NTSC border counts, modem responses, the connection timer, help and baud overlays, and serial, keyboard and sound behavior. The revised raster has yet to be checked on physical hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Tests included paced modem bursts with XON/XOFF at 2400, 4800 and 9600 baud, all three bitmap modes, 24-row scrolling, status bars, PAL/NTSC border counts, the connection timer, help and baud overlays, editing, and sound. High-speed serial stability and the revised raster have yet to be verified on physical hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
+- [ZiModem 3.4 command and flow control reference](https://github.com/bozimmerman/Zimodem/blob/f3570442f79d0d7ee1edb8f3c11ea9657579a7da/README)
 - [ZXpand AY register programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/sfxplay-mc/ayfxplay.asm)
 - [WRX raster timing reference by Kelly Abrantes Murta](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/zxpand-commander/tviewer.asm)
 - [ZiModem documentation](https://github.com/bozimmerman/Zimodem)

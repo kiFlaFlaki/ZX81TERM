@@ -16,6 +16,9 @@ text_lines  equ text_rows*8
 raster_lines equ display_rows*8
 extra_lines equ raster_lines-192
 rx_batch    equ 16
+rx_fast_batch equ 8
+rx_pause_at equ 48
+rx_resume_at equ 8
 rom_fast    equ &02e7
 rom_slow    equ &0f2b
 rom_display equ &0281
@@ -80,6 +83,7 @@ entry:                          ; 16514
         ld (response_len),a
         ld (carrier_match),a
         ld (status_dirty),a
+        ld (flow_paused),a
         call reset_connection_time
         ld bc,&fffe
         in a,(c)
@@ -114,29 +118,58 @@ apply_baud:
         ld a,(baud_factor)
         call serial_init
         jp c,active_failed
+        call flow_resume
+        jp c,active_failed
         call refresh_baud_status
 main_loop:
         call sound_tick
-        call update_status
         call serial_count
         jp c,active_failed
+        push af
+        call regulate_receive
+        jr c,send_failed
+        pop af
         or a
         jr z,poll_keyboard
+        ld b,a
+        ld a,(baud_factor)
+        cp 8
+        ld a,b
+        jr nz,standard_batch
+        cp rx_fast_batch+1
+        jr c,batch_ready
+        ld a,rx_fast_batch
+        jr batch_ready
+standard_batch:
         cp rx_batch+1
         jr c,batch_ready
         ld a,rx_batch
 batch_ready:
         ld (rx_remaining),a
-        call toggle_cursor
-receive_batch:
+        ld (rx_draw_count),a
+        ld de,rx_data
+read_batch:
         call serial_read
         jp c,active_failed
-        call receive_char
+        ld (de),a
+        inc de
         ld hl,rx_remaining
         dec (hl)
+        jr nz,read_batch
+        call toggle_cursor
+        ld hl,rx_data
+receive_batch:
+        ld a,(hl)
+        inc hl
+        push hl
+        call receive_char
+        ld hl,rx_draw_count
+        dec (hl)
+        pop hl
         jr nz,receive_batch
         call toggle_cursor
 poll_keyboard:
+        call update_status
         call keyboard
         or a
         jp z,check_shortcut_hold
@@ -161,7 +194,7 @@ poll_keyboard:
         cp 13
         call z,newline          ; local Enter shows CR+LF
         call toggle_cursor
-        jr main_loop
+        jp main_loop
 send_failed:
         pop af
         jp active_failed
@@ -176,6 +209,7 @@ local_key:
         cp &83
         jr z,start_shortcut_hold
 exit_terminal:
+        call flow_resume
         call stop_display
         ld bc,0
         ret
@@ -203,8 +237,14 @@ change_width:
         ld a,40
 set_width:
         ld (width),a
+        call flow_pause
+        jp c,active_failed
         call draw_status_bars
+        jr clear_terminal_text
 clear_key:
+        call flow_pause
+        jp c,active_failed
+clear_terminal_text:
         call clear_screen
         call toggle_cursor
         jp main_loop
@@ -240,6 +280,10 @@ check_shortcut_key:
         ld a,b
         cp &83
         jr z,open_help
+        ld a,(connected)
+        or a
+        call nz,flow_pause     ; while idle the modem may already be at a new baud
+        jp c,active_failed
         ld a,(baud_factor)
         push af
         call baud_menu
@@ -262,6 +306,8 @@ tap_shortcut:
         jp z,change_width
         jp clear_key
 open_help:
+        call flow_pause
+        jp c,active_failed
         ld hl,help_text
         ld a,1
         call text_overlay
@@ -419,6 +465,42 @@ busy_loop:
         or l
         jr nz,busy_loop
         scf
+        ret
+
+; Above 1200 baud ask the modem to pause before the ZXpand receive
+; buffer fills. Separate thresholds leave room for bytes in flight.
+regulate_receive:
+        cp rx_pause_at
+        jr nc,flow_pause
+        cp rx_resume_at+1
+        jr c,flow_resume
+        or a
+        ret
+flow_pause:
+        ld a,(baud_factor)
+        cp 2
+        jr c,flow_idle
+        ld a,(flow_paused)
+        or a
+        ret nz
+        ld a,19                  ; XOFF
+        call serial_send
+        ret c
+        ld a,1
+        ld (flow_paused),a
+        ret
+flow_idle:
+        or a
+        ret
+flow_resume:
+        ld a,(flow_paused)
+        or a
+        ret z
+        ld a,17                  ; XON
+        call serial_send
+        ret c
+        xor a
+        ld (flow_paused),a
         ret
 
 ; Two matching video-frame samples confirm a press or release.
@@ -1467,6 +1549,9 @@ last_key:       db 0
 key_candidate:  db 0
 key_frame:      db 0
 rx_remaining:   db 0
+rx_draw_count:  db 0
+rx_data:        defs rx_batch
+flow_paused:    db 0
 escape_state:   db 0
 pixel_shift:    db 0
 left_mask:      db 0
@@ -1514,6 +1599,7 @@ speed_menu:     db "ZX81TERM - SELECT SERIAL SPEED",13,10,13,10
                 db "2  2400",13,10
                 db "3  4800",13,10
                 db "4  9600",13,10,13,10
+                db "2400+ needs modem XON/XOFF",13,10
                 db "ENTER keeps current speed",13,10
                 db "SHIFT+SPACE returns to BASIC",0
 help_text:      db "ZX81TERM HELP (S = SHIFT)",13,10,13,10
