@@ -71,7 +71,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered all three bitmap modes, 24-row scrolling with fixed inverse status lines, the 208-line raster loop and PAL/NTSC border counts, modem responses, the connection timer, help and baud overlays, and serial, keyboard and sound behavior. Display stability and readability with the taller raster have yet to be checked on physical hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered all three bitmap modes, 24-row scrolling without writes to either status bar or the visible text during a scroll, consistent scanline timing across all 208 lines, PAL/NTSC border counts, modem responses, the connection timer, help and baud overlays, and serial, keyboard and sound behavior. The revised raster has yet to be checked on physical hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)

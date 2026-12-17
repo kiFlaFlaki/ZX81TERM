@@ -5,10 +5,14 @@
 bitmap      equ &8000
 text_rows   equ 24
 display_rows equ text_rows+2    ; top and bottom status bars
-screen_size equ display_rows*256
+ring_rows   equ text_rows+1     ; extra row for off-screen clearing
+screen_size equ ring_rows*256
 mirror      equ bitmap+screen_size
 mirror_page equ mirror/256
 last_page   equ mirror_page-1
+top_bar     equ mirror+screen_size
+bottom_bar  equ top_bar+256
+text_lines  equ text_rows*8
 raster_lines equ display_rows*8
 extra_lines equ raster_lines-192
 rx_batch    equ 16
@@ -44,7 +48,7 @@ membot:
         db &ea
 entry:                          ; 16514
         ld hl,bitmap
-        ld de,mirror+screen_size-1
+        ld de,bottom_bar+255
         ld b,(hl)
         ld a,(de)
         ld c,a
@@ -90,6 +94,11 @@ frame_rate_ready:
         ld a,40
         ld (width),a
         call clear_screen
+        ld hl,top_bar
+        xor a
+        call fill_page
+        ld hl,bottom_bar
+        call fill_page
         call rom_slow
         ld ix,raster
         call baud_menu
@@ -193,9 +202,9 @@ change_width:
         ld a,40
 set_width:
         ld (width),a
+        call draw_status_bars
 clear_key:
         call clear_screen
-        call draw_status_bars
         call toggle_cursor
         jp main_loop
 
@@ -622,11 +631,6 @@ erase_previous:
 previous_wrapped_row:
         ld hl,(row_bitmap)
         ld a,(raster_base+2)
-        inc a
-        cp mirror_page
-        jr nz,first_body_ready
-        ld a,&80
-first_body_ready:
         cp h
         ret z
         call row_wrap_flag
@@ -653,8 +657,7 @@ tab:
         jr nz,tab
         ret
 
-; Two copies let the raster read the entire display contiguously
-; even when the first row is near the end of the ring.
+; Two copies let the raster read the text contiguously across a ring wrap.
 wrap_line:
         call newline
         call row_wrap_flag
@@ -681,24 +684,11 @@ count_rows:
         ld (rows_used),a
         ret
 scroll:
-        ; Move the status strips as the ring advances. The old bottom
-        ; strip becomes the new blank text row, and the old top is reused
-        ; for the bottom strip. The raster still reads one contiguous span.
-        ld hl,(raster_base+1)
-        push hl
-        call next_bitmap_page
-        push hl
-        ex de,hl
-        ld hl,(raster_base+1)
-        call copy_status_row
-        pop hl
-        pop de
-        push hl
-        ld hl,(row_bitmap)
-        call copy_status_row
-        ld hl,(row_bitmap)
+        ; HL points to the spare row, outside the displayed text window.
+        ; Clear it before exposing it to the raster.
         call clear_row
-        pop hl
+        ld hl,(raster_base+1)
+        call next_bitmap_page
         ld (raster_base+1),hl
         ret
 
@@ -708,23 +698,6 @@ next_bitmap_page:
         cp mirror_page
         ret nz
         ld h,&80
-        ret
-
-copy_status_row:
-        push hl
-        push de
-        ld bc,256
-        ldir
-        pop de
-        pop hl
-        ld a,h
-        add a,display_rows
-        ld h,a
-        ld a,d
-        add a,display_rows
-        ld d,a
-        ld bc,256
-        ldir
         ret
 
 reset_wrap_flag:
@@ -745,16 +718,14 @@ row_wrap_flag:
 ; HL is a page-aligned address. Preserve it across clearing both copies.
 clear_row:
         xor a
-fill_row:
         push hl
         call fill_page
         pop hl
         push hl
-        ld b,a
         ld a,h
-        add a,display_rows
+        add a,ring_rows
         ld h,a
-        ld a,b
+        xor a
         call fill_page
         pop hl
         ret
@@ -774,7 +745,6 @@ clear_screen:
         ldir
         ld hl,bitmap
         ld (raster_base+1),hl
-        inc h
         ld (row_bitmap),hl
         xor a
         ld (column),a
@@ -954,11 +924,11 @@ write_mirror:
         ld b,a
         ld a,h
         cp mirror_page
-        ret nc                  ; the speed menu writes only to the mirror
-        add a,display_rows
+        ret nc                  ; overlays and status bars need no duplicate
+        add a,ring_rows
         ld h,a
         ld (hl),b
-        sub display_rows
+        sub ring_rows
         ld h,a
         ret
 
@@ -984,17 +954,17 @@ status_end:
 
 draw_status_bars:
         call status_begin
-        ld hl,(raster_base+1)
+        ld hl,top_bar
         ld (row_bitmap),hl
         ld a,&ff
-        call fill_row
+        call fill_page
         ld hl,status_title
         call print_string
         call draw_top_baud
         call select_bottom_status
         ld hl,(row_bitmap)
         ld a,&ff
-        call fill_row
+        call fill_page
         xor a
         ld (column),a
         ld a,(status_saved_width)
@@ -1019,7 +989,7 @@ draw_status_width:
 
 refresh_baud_status:
         call status_begin
-        ld hl,(raster_base+1)
+        ld hl,top_bar
         ld (row_bitmap),hl
         call draw_top_baud
         jp status_end
@@ -1036,12 +1006,7 @@ baud_text_index:
         jr baud_text_index
 
 select_bottom_status:
-        ld hl,(raster_base+1)
-        dec h
-        bit 7,h
-        jr nz,bottom_status_ready
-        ld h,last_page
-bottom_status_ready:
+        ld hl,bottom_bar
         ld (row_bitmap),hl
         ret
 draw_connection:
@@ -1336,18 +1301,69 @@ raster:
 raster_delay:
         djnz raster_delay
         dec b
-raster_base:
-        ld hl,bitmap
+        ld hl,top_bar
         ld de,32
-        ld b,raster_lines
-raster_line:
+        ld b,7
+raster_top:
         ld a,h
         ld i,a
         ld a,l
         call scanline+&8000
         add hl,de
         dec b
-        jp nz,raster_line
+        jp nz,raster_top
+
+        ; DEC B left Z set. Use the matching 11-cycle return for
+        ; this line and the next. Between them LD HL, LD BC and the
+        ; untaken RET NZ cost 25 cycles, like ADD HL, DEC B and JP.
+        ld a,h
+        ld i,a
+        ld a,l
+        call scanline_z+&8000
+raster_base:
+        ld hl,bitmap
+        ld bc,(text_lines-1)*256
+        ret nz
+
+        ld a,h
+        ld i,a
+        ld a,l
+        call scanline_z+&8000
+        add hl,de
+        dec b
+        jp raster_text
+raster_text:
+        ld a,h
+        ld i,a
+        ld a,l
+        call scanline+&8000
+        add hl,de
+        dec b
+        jp nz,raster_text
+
+        ld a,h
+        ld i,a
+        ld a,l
+        call scanline_z+&8000
+        ld hl,bottom_bar
+        ld bc,8*256
+        ret nz
+
+        ld a,h
+        ld i,a
+        ld a,l
+        call scanline_z+&8000
+        add hl,de
+        dec b
+        jp raster_bottom
+raster_bottom:
+        ld a,h
+        ld i,a
+        ld a,l
+        call scanline+&8000
+        add hl,de
+        dec b
+        jp nz,raster_bottom
         ; Give the extra picture lines back from the bottom border.
         ; The ROM rebuilds MARGIN for the next top border at &0220.
         ld a,(rom_margin)
@@ -1362,6 +1378,10 @@ scanline:
         ld r,a
         defs 32
         ret nz
+scanline_z:
+        ld r,a
+        defs 32
+        ret z
 
 width:          db 40
 column:         db 0
@@ -1372,7 +1392,7 @@ baud_factor:    db 0
 help_open:      db 0
 overlay_text:   dw 0
 row_bitmap:     dw bitmap
-wrap_flags:     defs display_rows
+wrap_flags:     defs ring_rows
 lowercase:      db 0
 local_echo:     db 0
 shift_up:       db 1
