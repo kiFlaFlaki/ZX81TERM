@@ -41,28 +41,62 @@ splash_row_ready:
         ld ix,raster
         call sound_intro
 
+        ld hl,(rom_frames)
+        ld (splash_start),hl
         ld a,(frames_per_second)
-        add a,a
-        ld b,a
-        ld a,(rom_frames)
-        sub b
-        ld (splash_deadline),a
+        ld e,a
+        ld d,0
+        ld hl,0
+        ld b,5
+splash_duration_frames:
+        add hl,de
+        djnz splash_duration_frames
+        ld (splash_duration),hl
+        call splash_keys
+        ld (splash_key_state),a
 splash_wait:
         call sound_tick
-        ld a,(rom_frames)
-        ld hl,splash_deadline
-        sub (hl)
+        call splash_keys
+        jr z,splash_released
+        ld a,(splash_key_state)
+        cp &1f
         jr z,splash_finished
-        jp p,splash_wait
+        jr splash_clock
+splash_released:
+        ld (splash_key_state),a  ; require a new press after LOAD or RUN
+splash_clock:
+        ld hl,(splash_start)
+        ld de,(rom_frames)
+        or a
+        sbc hl,de
+        res 7,h                 ; FRAMES rolls over after 32768 frames
+        ld de,(splash_duration)
+        or a
+        sbc hl,de
+        jr c,splash_wait
 splash_finished:
+        call sound_stop
         call rom_fast
         call normal_video
         call clear_screen
         call rom_slow
         ld ix,raster
+        call scan_keyboard       ; consume a held splash key before the menu
+        ld (key_candidate),a
+        and &7f
+        ld (last_key),a
         ret
 
-splash_deadline: db 0
+splash_keys:
+        ld bc,&00fe             ; select all keyboard rows, including Shift
+        in a,(c)
+        and &1f
+        cp &1f
+        ret
+
+splash_start:    dw 0
+splash_duration: dw 0
+splash_key_state: db 0
 
 ; -----------------------------------------------------------------------------
 ; ZX0 decoder by Einar Saukas & Urusergi
