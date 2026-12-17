@@ -3,12 +3,19 @@
         org &4009
 
 bitmap      equ &8000
-mirror      equ &9800
-screen_size equ 6144
+text_rows   equ 24
+display_rows equ text_rows+2    ; top and bottom status bars
+screen_size equ display_rows*256
+mirror      equ bitmap+screen_size
+mirror_page equ mirror/256
+last_page   equ mirror_page-1
+raster_lines equ display_rows*8
+extra_lines equ raster_lines-192
 rx_batch    equ 16
 rom_fast    equ &02e7
 rom_slow    equ &0f2b
 rom_display equ &0281
+rom_margin  equ &4028           ; reset by the ROM keyboard scan each frame
 rom_frames  equ &4034           ; ROM frame counter counts down
 ay_select   equ &cf
 ay_write    equ &0f
@@ -36,8 +43,8 @@ membot:
         dw rem_end-entry+1
         db &ea
 entry:                          ; 16514
-        ld hl,&8000
-        ld de,&afff
+        ld hl,bitmap
+        ld de,mirror+screen_size-1
         ld b,(hl)
         ld a,(de)
         ld c,a
@@ -616,7 +623,7 @@ previous_wrapped_row:
         ld hl,(row_bitmap)
         ld a,(raster_base+2)
         inc a
-        cp &98
+        cp mirror_page
         jr nz,first_body_ready
         ld a,&80
 first_body_ready:
@@ -629,7 +636,7 @@ first_body_ready:
         dec h
         bit 7,h
         jr nz,previous_row_ready
-        ld h,&97
+        ld h,last_page
 previous_row_ready:
         ld (row_bitmap),hl
         ld hl,rows_used
@@ -646,8 +653,8 @@ tab:
         jr nz,tab
         ret
 
-; Use two identical copies of the 24-row bitmap. The raster can read
-; all 192 scanlines contiguously even when the first row is near its end.
+; Two copies let the raster read the entire display contiguously
+; even when the first row is near the end of the ring.
 wrap_line:
         call newline
         call row_wrap_flag
@@ -660,14 +667,14 @@ newline:
         call next_bitmap_page
         ld (row_bitmap),hl
         ld a,h
-        cp &98
+        cp mirror_page
         call c,reset_wrap_flag   ; only the primary terminal tracks wraps
         ld hl,(row_bitmap)
         ld a,h
-        cp &98
+        cp mirror_page
         ld a,(rows_used)
         jr nc,count_rows        ; overlays fit in their separate bitmap
-        cp 21                   ; 22 rows between the two status lines
+        cp text_rows-1
         jr z,scroll
 count_rows:
         inc a
@@ -698,7 +705,7 @@ scroll:
 next_bitmap_page:
         inc h
         ld a,h
-        cp &98
+        cp mirror_page
         ret nz
         ld h,&80
         ret
@@ -711,10 +718,10 @@ copy_status_row:
         pop de
         pop hl
         ld a,h
-        add a,&18
+        add a,display_rows
         ld h,a
         ld a,d
-        add a,&18
+        add a,display_rows
         ld d,a
         ld bc,256
         ldir
@@ -745,7 +752,7 @@ fill_row:
         push hl
         ld b,a
         ld a,h
-        add a,&18
+        add a,display_rows
         ld h,a
         ld a,b
         call fill_page
@@ -946,12 +953,12 @@ cursor_next_row:
 write_mirror:
         ld b,a
         ld a,h
-        cp &98
+        cp mirror_page
         ret nc                  ; the speed menu writes only to the mirror
-        add a,&18
+        add a,display_rows
         ld h,a
         ld (hl),b
-        sub &18
+        sub display_rows
         ld h,a
         ret
 
@@ -1033,7 +1040,7 @@ select_bottom_status:
         dec h
         bit 7,h
         jr nz,bottom_status_ready
-        ld h,&97
+        ld h,last_page
 bottom_status_ready:
         ld (row_bitmap),hl
         ret
@@ -1332,7 +1339,7 @@ raster_delay:
 raster_base:
         ld hl,bitmap
         ld de,32
-        ld b,192
+        ld b,raster_lines
 raster_line:
         ld a,h
         ld i,a
@@ -1341,6 +1348,11 @@ raster_line:
         add hl,de
         dec b
         jp nz,raster_line
+        ; Give the extra picture lines back from the bottom border.
+        ; The ROM rebuilds MARGIN for the next top border at &0220.
+        ld a,(rom_margin)
+        sub extra_lines
+        ld (rom_margin),a
         call &0292
         call &0220
         ld ix,raster
@@ -1360,7 +1372,7 @@ baud_factor:    db 0
 help_open:      db 0
 overlay_text:   dw 0
 row_bitmap:     dw bitmap
-wrap_flags:     defs 24
+wrap_flags:     defs display_rows
 lowercase:      db 0
 local_echo:     db 0
 shift_up:       db 1

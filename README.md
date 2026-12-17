@@ -1,11 +1,11 @@
 # ZX81TERM
 
-ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens in **40 columns** and also supports **64 and 80 columns**. All three modes have 22 scrollable rows of printable ASCII and two fixed status lines. The 80-column mode packs three-pixel glyphs side by side for denser text.
+ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens in **40 columns** and also supports **64 and 80 columns**. All three modes have 24 scrollable text rows and two fixed status lines, for 26 rows total. The 80-column mode packs three-pixel glyphs side by side for denser text.
 
 ## Load and connect
 
 1. Copy `ZX81TERM.P` to the ZXpand SD card.
-2. Enable the ZXpand high memory mapping if it is currently off. On a classic ZXpand the command is `LLIST "M=H"`. The high-resolution display needs WRX-compatible RAM from `$8000` through `$AFFF`. The serial interface needs ZXpand firmware with the firmware-M serial commands used by the official serial example.
+2. Enable the ZXpand high memory mapping if it is currently off. On a classic ZXpand the command is `LLIST "M=H"`. The high-resolution display needs WRX-compatible RAM from `$8000` through `$B3FF`. The serial interface needs ZXpand firmware with the firmware-M serial commands used by the official serial example.
 3. On the ZX81, enter `LOAD "ZX81TERM"`. It should start automatically. If BASIC is still at its prompt after loading, enter `RUN 10`.
 4. At the speed menu, press **1** for 1200, **2** for 2400, **3** for 4800, or **4** for 9600 baud. **Enter** starts at 1200 or keeps the current speed if you reopened the menu. Match the modem’s current serial speed.
 5. With the modem in command mode and set to the selected speed, 8 data bits, no parity, and 1 stop bit, type `AT` and press **ENTER**. The modem should reply `OK`. The program uses TX, RX and ground without hardware flow control. Match the baud and flow control settings on your modified ZiModem firmware. On breakout variants with a TTL-only connector, use an RS-232 level adapter.
@@ -71,7 +71,7 @@ python3 /path/to/abasm.py zx81term.asm -o ZX81TERM.P
 
 The assembly emits the ZX81 system variables, BASIC launcher and terminal in a single `.P` file. The startup menu sets the ZXpand port speed. The modem retains its own speed setting.
 
-The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered all three bitmap modes, scrolling with fixed inverse status lines, modem responses, 50 and 60 Hz timer calculation, help and baud overlays, serial bursts, keyboard editing, sound, and error handling. The status lines and help screen have yet to be checked on physical hardware.
+The assembled program was exercised in a Z80 CPU emulator with simulated keyboard, ZXpand serial and AY I/O. Checks covered all three bitmap modes, 24-row scrolling with fixed inverse status lines, the 208-line raster loop and PAL/NTSC border counts, modem responses, the connection timer, help and baud overlays, and serial, keyboard and sound behavior. Display stability and readability with the taller raster have yet to be checked on physical hardware.
 
 - [ZXpand user manual](https://github.com/charlierobson/ZXpand-Vitamins/wiki/ZXpand---Online-Manual)
 - [ZXpand serial programming example](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/serial-breakout/serialio.c)
