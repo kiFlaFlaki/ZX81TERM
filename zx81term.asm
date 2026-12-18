@@ -21,7 +21,6 @@ rx_pause_at equ 48
 rx_resume_at equ 8
 rx_queue_size equ 1024
 rx_queue_pause_at equ 64
-modem_wait_seconds equ 20
 response_limit equ 13
 rom_fast    equ &02e7
 rom_slow    equ &0f2b
@@ -104,7 +103,6 @@ entry:                          ; 16514
         ld (status_dirty),a
         ld (flow_paused),a
         ld (active_baud),a
-        ld (modem_wait),a
         call reset_connection_time
         ld bc,&fffe
         in a,(c)
@@ -126,7 +124,6 @@ frame_rate_ready:
         jp c,exit_terminal
         call draw_status_bars
         call toggle_cursor
-        call begin_modem_wait
 apply_baud:
         xor a
         ld (escape_state),a
@@ -186,11 +183,6 @@ poll_keyboard:
         cp &80
         jr nc,local_key
 send_key:
-        ld b,a
-        ld a,(modem_wait)
-        or a
-        jp nz,main_loop
-        ld a,b
         push af
         call serial_send
         jr c,send_failed
@@ -333,9 +325,6 @@ tap_shortcut:
 held_arrow:
         sub &85
         ld e,a
-        ld a,(modem_wait)
-        or a
-        jp nz,main_loop
         ld d,0
         ld hl,arrow_suffixes
         add hl,de
@@ -1466,7 +1455,7 @@ draw_status_bars:
         ld hl,status_title
         call print_string
         call draw_top_baud
-        call draw_top_notice
+        call draw_overflow_notice
         call select_bottom_status
         ld hl,(row_bitmap)
         ld a,&ff
@@ -1496,7 +1485,7 @@ refresh_baud_status:
         ld hl,top_bar
         ld (row_bitmap),hl
         call draw_top_baud
-        call draw_top_notice
+        call draw_overflow_notice
         jp status_end
 draw_top_baud:
         ld a,31
@@ -1510,20 +1499,16 @@ baud_text_index:
         add hl,de
         jr baud_text_index
 
-draw_top_notice:
+draw_overflow_notice:
         ld hl,top_bar
         ld (row_bitmap),hl
-        ld a,14
+        ld a,17
         ld (column),a
         ld a,(rx_overflow)
         or a
-        ld hl,status_rx_lost
-        jp nz,print_string
-        ld a,(modem_wait)
-        or a
-        ld hl,status_no_notice
+        ld hl,status_no_loss
         jp z,print_string
-        ld hl,status_modem_wait
+        ld hl,status_rx_lost
         jp print_string
 
 select_bottom_status:
@@ -1546,7 +1531,6 @@ draw_elapsed:
         jp print_string
 
 update_status:
-        call modem_wait_clock
         call connection_clock
         ld a,(status_dirty)
         or a
@@ -1558,7 +1542,7 @@ update_status:
         pop af
         push af
         bit 2,a
-        call nz,draw_top_notice
+        call nz,draw_overflow_notice
         pop af
         and 3
         jp z,status_end
@@ -1569,43 +1553,6 @@ update_status:
         call nz,draw_connection
         call draw_elapsed
         jp status_end
-
-; Keep reading during the startup wait. Only the Wi-Fi success banner
-; completes it early. READY and ERROR can both arrive before association.
-begin_modem_wait:
-        ld hl,(rom_frames)
-        ld (modem_wait_start),hl
-        ld a,(frames_per_second)
-        ld e,a
-        ld d,0
-        ld hl,0
-        ld b,modem_wait_seconds
-modem_wait_frames:
-        add hl,de
-        djnz modem_wait_frames
-        ld (modem_wait_duration),hl
-        ld a,1
-        ld (modem_wait),a
-        ret
-modem_wait_clock:
-        ld a,(modem_wait)
-        or a
-        ret z
-        ld hl,(modem_wait_start)
-        ld de,(rom_frames)
-        or a
-        sbc hl,de
-        res 7,h                  ; FRAMES rolls over after 32768 frames
-        ld de,(modem_wait_duration)
-        or a
-        sbc hl,de
-        ret c
-end_modem_wait:
-        xor a
-        ld (modem_wait),a
-        ld hl,status_dirty
-        set 2,(hl)
-        ret
 
 ; Match textual Hayes result lines. The Wi-Fi banner does not start
 ; the BBS session timer.
@@ -1654,13 +1601,6 @@ check_modem_response:
         ld hl,response_text
         add hl,de
         ld (hl),0
-        ld a,(modem_wait)
-        or a
-        jr z,check_hayes_result
-        ld de,result_wifi
-        call match_modem_result
-        jp z,end_modem_wait
-check_hayes_result:
         ld de,result_connect
         call match_modem_result
         jr z,mark_connected
@@ -1676,9 +1616,6 @@ mark_disconnected:
         ld (carrier_match),a
         jr connection_dirty
 mark_connected:
-        ld a,(modem_wait)
-        or a
-        call nz,end_modem_wait
         ld a,(connected)
         or a
         ret nz
@@ -2114,23 +2051,18 @@ status_saved_row: dw 0
 connected:      db 0
 frames_per_second: db 50
 connection_deadline: db 0
-modem_wait:     db 0
-modem_wait_start: dw 0
-modem_wait_duration: dw 0
 connection_time: defs 9
 time_zero:      db "00:00:00",0
 response_len:   db 0
 carrier_match:  db 0
 response_text:  defs response_limit+1
-result_wifi:    db "CONNECTED TO ",0
 result_connect: db "CONNECT",0
 result_no_carrier: db "NO CARRIER"
 carrier_length  equ $-result_no_carrier
 result_ready:   db "READY.",0
 status_title:   db "ZX81TERM v1.0",0
-status_no_notice: db "                 ",0
-status_rx_lost: db "   RX LOST       ",0
-status_modem_wait: db "WAITING FOR WIFI ",0
+status_no_loss: db "       ",0
+status_rx_lost: db "RX LOST",0
 status_bauds:   db "1200 BAUD",0
                 db "2400 BAUD",0
                 db "4800 BAUD",0

@@ -7,9 +7,6 @@ xf_sd_ok equ &40
 xf_sd_missing equ &44
 
 transfer_menu:
-        ld a,(modem_wait)
-        or a
-        jp nz,main_loop
         ld hl,xf_menu_text
         call xf_print
 xf_choose:

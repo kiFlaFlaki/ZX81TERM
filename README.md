@@ -11,8 +11,6 @@ ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi mod
 5. With the modem in command mode and set to the selected speed, 8 data bits, no parity, and 1 stop bit, type `AT` and press **ENTER**. The modem should reply `OK`. The program uses TX, RX and ground without hardware flow control. Match the baud and flow control settings on your modified ZiModem firmware. On breakout variants with a TTL-only connector, use an RS-232 level adapter.
 6. For a Telnet BBS, replace the name and port in `ATDT"bbs.example.org:23"` and press **ENTER**. Use **SHIFT+P** for the quotes and **SHIFT+Z** for the colon. To get back to ZiModem command mode during a stream, pause, type `+++`, then pause again. Use **SHIFT+K** for the plus sign.
 
-After the initial baud selection, `WAITING FOR WIFI` appears in the top bar. ZX81TERM displays modem messages and blocks keystrokes to the modem for up to 20 seconds. The wait ends early when the modem reports `CONNECTED TO`. The modem firmware controls its own Wi-Fi retries and startup messages.
-
 The block cursor shows where text will appear in every width. Local echo starts off. Enable it if the modem or remote system leaves your typing invisible. Shift+0 sends ASCII backspace. The terminal erases the previous character when ZiModem echoes the backspace in command mode or when local echo is enabled. Incoming text keeps its original case. The terminal handles CR, LF, backspace and tabs.
 
 ZX81TERM confirms key presses and releases across two video frames to prevent contact bounce from sending extra characters. It reads a batch of serial bytes before drawing them. At 9600 baud it uses smaller batches so it can check the receive queue more often.
