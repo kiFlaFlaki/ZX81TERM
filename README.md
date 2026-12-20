@@ -2,6 +2,8 @@
 
 ZX81TERM is a Z80 assembly terminal for a Sinclair ZX81 connected to a Wi-Fi modem running RS-232 ZiModem firmware. At startup you can choose **1200, 2400, 4800, or 9600 baud**, all at **8N1**. The terminal opens in **40 columns** and also supports **64 and 80 columns**. All three modes have 24 scrollable text rows and two fixed status lines, for 26 rows total. The 80-column mode packs three-pixel glyphs side by side for denser text.
 
+![ZX81TERM intro screen showing Earth connected to a Wi-Fi modem](splash.png)
+
 ## Load and connect
 
 1. Copy `ZX81TERM.P` to the ZXpand SD card.
