@@ -122,3 +122,7 @@ The assembled program was exercised in a Z80 CPU emulator with simulated keyboar
 - [ZiModem documentation](https://github.com/bozimmerman/Zimodem)
 - [ABASM cross-assembler](https://github.com/fragarco/abasm)
 - [Font licenses](FONT-LICENSES.txt)
+
+## License
+
+ZX81TERM is released under the [MIT License](LICENSE). Parts by others keep their own licenses: the ZX0 decoder ([BSD 3-Clause](ZX0-LICENSE.txt)) and the fonts ([BSD licenses](FONT-LICENSES.txt)).
