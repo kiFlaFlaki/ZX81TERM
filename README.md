@@ -126,3 +126,5 @@ The assembled program was exercised in a Z80 CPU emulator with simulated keyboar
 ## License
 
 ZX81TERM is released under the [MIT License](LICENSE). Parts by others keep their own licenses: the ZX0 decoder ([BSD 3-Clause](ZX0-LICENSE.txt)) and the fonts ([BSD licenses](FONT-LICENSES.txt)).
+
+The WRX display routine in `zx81term.asm` (`raster` and the `scanline` routines) is also not covered by the MIT License. It closely follows [`tviewer.asm`](https://github.com/charlierobson/ZXpand-Vitamins/blob/master/zxpand-commander/tviewer.asm) by Kelly Abrantes Murta, for which no license was found.

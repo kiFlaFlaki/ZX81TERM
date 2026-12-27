@@ -1877,7 +1877,13 @@ sound_stop:
         ret
 
 ; Cycle-timed WRX raster using ZX81 ROM display entry points.
-; See Kelly Abrantes Murta's ZXpand Commander text viewer for timing.
+; NOTICE: the raster and scanline routines closely follow "hr" and "lbuf"
+; in tviewer.asm, the ZXpand Commander text viewer by Kelly Abrantes Murta
+; (November 2012).
+; https://github.com/charlierobson/ZXpand-Vitamins/blob/master/zxpand-commander/tviewer.asm
+; They are not covered by this project's MIT license, and no license was
+; found for the original. Changed for ZX81TERM in December 2026: separate
+; status bars, extra picture lines and inverse video.
 toggle_video:
         ld a,(raster_top_call+1)
         cp scanline & 255
